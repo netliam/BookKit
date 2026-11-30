@@ -54,6 +54,30 @@ extension BKReaderViewModel: BKReaderControllerSource {
     var controllerProgressText: String { progressText }
     var controllerBackTitle: String? { backButtonTitle }
 
+    var controllerIsAtStart: Bool { hasPagePosition && currentSelection == 0 && currentPage <= 1 }
+    var controllerIsAtEnd: Bool {
+        hasPagePosition && currentSelection >= bookSpines.count - 1 && currentPage >= totalPages
+    }
+
+    /// The pages on screen, each column of a spread being a page, like Books ("388" and "389").
+    var controllerVisiblePages: BKVisiblePages? {
+        guard hasPagePosition else { return nil }
+        let columns = isPagedMode ? pagedNavigator?.currentColumnCount ?? totalPages : totalPages
+        let perScreen = columns > totalPages ? 2 : 1
+        let first = (currentPage - 1) * perScreen + 1
+        let chapter = first...max(first, min(first + perScreen - 1, columns))
+        guard let counts = Self.estimatedPageCounts(current: bookColumnCounts,
+                                                    previous: lastCompleteBookColumnCounts,
+                                                    chapterCount: bookSpines.count,
+                                                    currentChapter: (currentSelection, columns)) else {
+            return BKVisiblePages(book: nil, bookTotal: nil, chapter: chapter, chapterTotal: columns)
+        }
+        let before = (0..<currentSelection).reduce(0) { $0 + (counts[$1] ?? 0) }
+        let total = (0..<bookSpines.count).reduce(0) { $0 + (counts[$1] ?? 0) }
+        return BKVisiblePages(book: (before + chapter.lowerBound)...(before + chapter.upperBound), bookTotal: total,
+                              chapter: chapter, chapterTotal: columns)
+    }
+
     func controllerClose() {
         if let onClose = configuration.onClose { onClose() } else { dismissReader?() }
     }
@@ -68,6 +92,11 @@ extension BKReaderViewModel: BKReaderControllerSource {
 
     func go(toFraction fraction: Double) {
         jump(to: scrubTarget(at: fraction))
+    }
+
+    var controllerAllowsSpreads: Bool {
+        get { textLayout.allowsSpreads }
+        set { makeSettingsModel()?.setAllowsSpreads(newValue) }
     }
 
     func showBuiltIn(_ panel: BKReaderPanel) {
@@ -119,12 +148,14 @@ extension BKReaderViewModel: BKReaderControllerSource {
         navigate(to: match, query: query)
     }
 
+    /// A binding to one of the reader's settings that doesn't keep the reader alive.
+    private func binding<T>(_ keyPath: ReferenceWritableKeyPath<BKReaderViewModel, T>, _ fallback: T) -> Binding<T> {
+        Binding(get: { [weak self] in self?[keyPath: keyPath] ?? fallback },
+                set: { [weak self] in self?[keyPath: keyPath] = $0 })
+    }
+
     func makeSettingsModel() -> BKReaderSettingsViewModel? {
-        func binding<T>(_ keyPath: ReferenceWritableKeyPath<BKReaderViewModel, T>, _ fallback: T) -> Binding<T> {
-            Binding(get: { [weak self] in self?[keyPath: keyPath] ?? fallback },
-                    set: { [weak self] in self?[keyPath: keyPath] = $0 })
-        }
-        return BKReaderSettingsViewModel(fontSize: binding(\.textSize, 0),
+        BKReaderSettingsViewModel(fontSize: binding(\.textSize, 0),
                                          textFont: binding(\.textFont, ""),
                                          theme: binding(\.theme, ""),
                                          followsSystemAppearance: binding(\.followsSystemAppearance, false),
@@ -139,5 +170,78 @@ extension BKReaderViewModel: BKReaderControllerSource {
                                          userPreferences: userPreferences,
                                          configuration: configuration,
                                          windowScene: windowScene)
+    }
+}
+
+// MARK: - Panels
+
+extension BKReaderViewModel {
+
+    func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView? {
+        switch panel {
+        case .contents: AnyView(contentsPanel(onDone: onDone))
+        case .search(let query): AnyView(searchPanel(query: query, onDone: onDone))
+        case .settings: AnyView(settingsPanel())
+        case .note(let highlight):
+            AnyView(BKNotesViewBuilder().build(highlight: highlight, readerContext: self,
+                                               userPreferences: userPreferences, appearance: appearance))
+        case .share, .pages, .highlightMenu, .footnote, .image: nil
+        }
+    }
+
+    /// Contents, bookmarks and highlights; `onDone` runs after one is opened.
+    func contentsPanel(onDone: @escaping () -> Void) -> BKContentsView {
+        BKContentsView(
+            entries: contentsEntries,
+            currentSpineIndex: currentSelection,
+            pageNumber: { [weak self] in self?.bookPage(for: $0) },
+            markPageNumber: { [weak self] in self?.bookPage(for: $0) },
+            bookByline: bookByline,
+            highlightMenu: configuration.highlightMenu,
+            highlightsProvider: { [weak self] in await self?.allHighlights() ?? [] },
+            onSelectEntry: { [weak self] in self?.navigate(to: $0); onDone() },
+            onSelectMark: { [weak self] in self?.navigate(to: $0); onDone() }
+        )
+    }
+
+    /// Search, starting with `query` if given; `onDone` runs after a result is opened or Close.
+    func searchPanel(query: String = "", onDone: @escaping () -> Void) -> some View {
+        NavigationStack {
+            BKSearchViewBuilder().build(viewModel: searchViewModel)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button(L("Close"), action: onDone)
+                    }
+                }
+        }
+        .onAppear { [weak self] in
+            guard let self else { return }
+            self.searchDidOpenResult = onDone
+            if !query.isEmpty, self.searchViewModel.query != query {
+                self.searchViewModel.query = query
+                self.searchViewModel.queryDidChange()
+            }
+        }
+    }
+
+    /// Themes & Settings.
+    func settingsPanel() -> some View {
+        BKReaderSettingsViewBuilder().build(
+            fontSize: binding(\.textSize, 0),
+            textFont: binding(\.textFont, ""),
+            theme: binding(\.theme, ""),
+            followsSystemAppearance: binding(\.followsSystemAppearance, false),
+            orientation: binding(\.orientation, ""),
+            pageTransition: binding(\.pageTransition, ""),
+            lineFocus: binding(\.lineFocus, false),
+            lineFocusStyle: binding(\.lineFocusStyle, ""),
+            textLayout: binding(\.textLayout, BKTextLayout()),
+            rotationLock: binding(\.rotationLock, false),
+            themeColors: binding(\.themeColors, [:]),
+            systemIsDark: systemIsDark,
+            userPreferences: userPreferences,
+            configuration: configuration,
+            windowScene: windowScene
+        )
     }
 }

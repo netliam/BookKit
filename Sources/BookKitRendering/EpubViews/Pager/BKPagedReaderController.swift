@@ -20,6 +20,8 @@ protocol BKPagedReaderNavigating: AnyObject {
     func selectedText() async -> String?
     /// Turns to the next or previous page, as a swipe would.
     func turnPage(forward: Bool)
+    /// Pages of the chapter on screen counting each column of a spread; `nil` until laid out.
+    var currentColumnCount: Int? { get }
     /// Page (0-based, in its chapter) that a saved position falls on, using the page on screen.
     func pageIndex(forCoords coords: String) async -> Int?
     func saveBookmark()
@@ -188,6 +190,8 @@ final class BKPagedReaderController: UIViewController {
     }
 
     private var isTurningPage = false
+
+    var currentColumnCount: Int? { currentPage?.columnCount }
 
     /// Turns the page with the current transition (curl or slide), like a swipe would.
     func turnPage(forward: Bool) {

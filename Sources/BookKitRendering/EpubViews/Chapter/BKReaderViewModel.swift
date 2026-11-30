@@ -67,6 +67,8 @@ final class BKReaderViewModel: ObservableObject {
     @Published private(set) var currentPageBookmarkIds: [String] = []
     /// Page count per spine index from the background paginator.
     @Published private(set) var bookPageCounts: [Int: Int] = [:]
+    /// The same, counting each column of a spread as a page.
+    @Published private(set) var bookColumnCounts: [Int: Int] = [:]
     /// False until the first page reports its position, so the labels don't flash placeholder values.
     @Published private(set) var hasPagePosition: Bool = false
     @Published var showSearch: Bool = false
@@ -81,6 +83,8 @@ final class BKReaderViewModel: ObservableObject {
     weak var pagedNavigator: BKPagedReaderNavigating?
     /// Dismisses the reader view (set by the view, which has the environment's `dismiss`).
     var dismissReader: (() -> Void)?
+    /// Closes the search panel the last result came from (the sheet, or a host's panel).
+    var searchDidOpenResult: (() -> Void)?
     /// Created lazily so books that are never searched don't pay for text extraction. Kept for the
     /// reader's lifetime so the query and results survive closing the search sheet.
     private(set) lazy var searchViewModel: BKSearchViewModel = {
@@ -113,6 +117,7 @@ final class BKReaderViewModel: ObservableObject {
     private let paginator: BKBookPaginator
     /// The last complete count, used to estimate page numbers while a new layout is being counted.
     private var lastCompleteBookPageCounts: [Int: Int] = [:]
+    private(set) var lastCompleteBookColumnCounts: [Int: Int] = [:]
     private var transientStatusTask: Task<Void, Never>?
     private var bookmarkCheckTask: Task<Void, Never>?
     /// Every highlight, note and bookmark, so the background count can find their pages.
@@ -165,6 +170,7 @@ final class BKReaderViewModel: ObservableObject {
         paginator.onChange = { [weak self] in
             guard let self else { return }
             self.bookPageCounts = self.paginator.pageCounts
+            self.bookColumnCounts = self.paginator.columnCounts
             self.locatedPages = self.paginator.locatedPages
             if self.searchPages != self.paginator.searchPages {
                 self.searchPages = self.paginator.searchPages
@@ -172,6 +178,7 @@ final class BKReaderViewModel: ObservableObject {
             }
             if self.paginator.isComplete {
                 self.lastCompleteBookPageCounts = self.paginator.pageCounts
+                self.lastCompleteBookColumnCounts = self.paginator.columnCounts
             }
         }
         configuration.controller?.attach(self, changes: objectWillChange)
@@ -839,6 +846,7 @@ final class BKReaderViewModel: ObservableObject {
     @MainActor
     func navigate(to result: BKSearchResult, query: String) {
         showSearch = false
+        searchDidOpenResult?()
         rememberPositionBeforeJump()
         if isPagedMode {
             pagedNavigator?.show(spineIndex: result.spineIndex, searchQuery: query, occurrence: result.occurrence)

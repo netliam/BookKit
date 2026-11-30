@@ -97,6 +97,69 @@ extension WebKitBackedTests {
             #expect(try await js("cfiToCoords('/4/2[one]/3:3')", webView) == world)
         }
 
+        /// A chapter the reader shows differently from how the file reads as XHTML: a self-closing
+        /// `<div/>` (HTML opens a div that swallows the rest), a `<script>` (the reader removes it) and a
+        /// table without `<tbody>` (HTML adds one).
+        private static let trickyChapter = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE html>
+        <html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head>
+        <body>
+        <div class="top"/>
+        <script>var x = "<p>not text</p>";</script>
+        <p id="one">Hello <b>big</b> world.</p>
+        <table><tr><td>Cell text</td></tr></table>
+        <p>Last line.</p>
+        </body></html>
+        """
+
+        /// MinimalEPUB with its chapter replaced by `chapter`.
+        private func book(chapter: String) throws -> BKEpubBook {
+            let fixture = try #require(Bundle.module.url(forResource: "MinimalEPUB", withExtension: nil, subdirectory: "Fixtures"))
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.copyItem(at: fixture, to: copy)
+            try chapter.write(to: copy.appendingPathComponent("OEBPS/Text/chapter1.xhtml"), atomically: true, encoding: .utf8)
+            return try BKEpubParser.parse(from: copy)
+        }
+
+        /// The text at coords in the chapter as the reader shows it.
+        private func text(at coords: String, in book: BKEpubBook, length: Int) async throws -> String? {
+            let chapterURL = try #require(book.chapterURL(forSpineIndex: 0))
+            let html = BKChapterHTMLBuilder.html(pathtofile: chapterURL.path, userPreferences: BKUserPreferencesMock(),
+                                                 appearance: BKReaderAppearance(theme: .original, isDark: false))
+            let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+            let loader = BKPageLoader()
+            webView.navigationDelegate = loader
+            _ = await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView)
+            return try await js("""
+            (function () { const p = getNodeFromCoordFix('\(coords)', document); const o = parseInt('\(coords)'.split('>').pop(), 10);
+              return p ? p.nodeValue.substr(o, \(length)) : null; })()
+            """, webView)
+        }
+
+        /// CFIs as foliate-js (Grimmory's web reader) counts them in the file, worked out by hand.
+        @Test func stepsAreCountedInTheChapterFile() async throws {
+            let book = try book(chapter: Self.trickyChapter)
+            let converter = BKCFIConverter(book: book)
+            let cases = [
+                // body: div /2, script /4, p#one /6, table /8, p /10. " world." is the run after <b>: /3, "w" at 1.
+                ("epubcfi(/6/2[chapter-one]!/4/6[one]/3:1)", "world"),
+                // No <tbody> in the file: table /8 > tr /2 > td /2.
+                ("epubcfi(/6/2[chapter-one]!/4/8/2/2/1:0)", "Cell"),
+                ("epubcfi(/6/2[chapter-one]!/4/10/1:0)", "Last")
+            ]
+            for (cfi, expected) in cases {
+                let place = try #require(await converter.coords(fromCFI: cfi), "\(cfi)")
+                #expect(try await text(at: place.coords, in: book, length: expected.count) == expected, "\(cfi)")
+                #expect(await converter.cfi(fromCoords: place.coords, spineIndex: 0) == cfi)
+            }
+
+            // A highlight from "big" to "world": a range with the common part first.
+            let range = "epubcfi(/6/2[chapter-one]!/4/6[one],/2/1:0,/3:6)"
+            let highlight = try #require(await converter.coords(fromCFI: range))
+            #expect(await converter.cfi(fromCoords: highlight.coords, spineIndex: 0) == range)
+        }
+
         @Test func converterRoundTripsOnABook() async throws {
             let url = try #require(Bundle.module.url(forResource: "MinimalEPUB", withExtension: nil, subdirectory: "Fixtures"))
             let book = try BKEpubParser.parse(from: url)
@@ -142,5 +205,42 @@ struct BKCFISpineStepTests {
                               spine: [BKSpineItem(idref: "ch1", linear: true, properties: nil)],
                               toc: [], resourcesRoot: URL(fileURLWithPath: "/"), spineStep: 8)
         #expect(BKCFIConverter.spineStep(0, in: book) == "/8/2[ch1]")
+    }
+}
+
+extension WebKitBackedTests {
+
+    /// On a spread, each column is a page (as in Books), and a chapter's last screen may fill only one.
+    /// (Where text lands in the last screen's columns is up to WebKit's column balancing.)
+    @MainActor
+    @Suite("Spread columns")
+    struct BKSpreadColumnTests {
+
+        private static let util = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../Sources/BookKitRendering/Resources/EpubUtil.js").standardizedFileURL
+
+        private func counts(paragraphs: Int) async throws -> (pages: Int, columns: Int) {
+            let script = try String(contentsOf: Self.util, encoding: .utf8)
+            let body = String(repeating: "<p>The lighthouse keeper wrote in the log every night, whatever the weather.</p>",
+                              count: paragraphs)
+            let html = """
+            <!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>
+            <script>window.bkAllowSpreads = true;</script><script>\(script)</script></head><body>\(body)</body></html>
+            """
+            let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 600))
+            let loader = BKPageLoader()
+            webView.navigationDelegate = loader
+            _ = await loader.load(html, baseURL: FileManager.default.temporaryDirectory, in: webView)
+            _ = try await webView.evaluateJavaScript("applyHorizontalPagination()")
+            let pages = Int(try #require(try await webView.evaluateJavaScript("getHorizontalPageCount()") as? String)) ?? 0
+            let columns = Int(try #require(try await webView.evaluateJavaScript("getColumnCount()") as? String)) ?? 0
+            return (pages, columns)
+        }
+
+        @Test func longChapterCountsColumns() async throws {
+            let result = try await counts(paragraphs: 120)
+            #expect(result.pages > 1)
+            #expect(result.columns >= 2 * result.pages - 1 && result.columns <= 2 * result.pages)
+        }
     }
 }

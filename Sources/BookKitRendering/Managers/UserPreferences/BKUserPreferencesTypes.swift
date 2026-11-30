@@ -148,8 +148,9 @@ public enum BKReaderTheme: String, CaseIterable, Sendable {
         }
     }
 
-    /// (background, text) as 0xRRGGBB.
-    func palette(isDark: Bool) -> (background: UInt32, text: UInt32) {
+    /// (background, text) as 0xRRGGBB: the theme's own colors, before any custom ones (see
+    /// `BKReaderController.preview(of:)` for those).
+    public func palette(isDark: Bool) -> (background: UInt32, text: UInt32) {
         switch (self, isDark) {
         case (.original, false), (.bold, false): (0xFFFFFF, 0x000000)
         case (.original, true), (.bold, true): (0x000000, 0xFFFFFF)
@@ -164,8 +165,8 @@ public enum BKReaderTheme: String, CaseIterable, Sendable {
         }
     }
 
-    /// CSS font weight for body text.
-    var fontWeight: Int {
+    /// CSS font weight for body text (Bold is 700, the others 400).
+    public var fontWeight: Int {
         self == .bold ? 700 : 400
     }
 }

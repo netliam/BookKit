@@ -41,12 +41,30 @@ extension BKPDFReaderViewModel: BKReaderControllerSource {
     var controllerPage: (page: Int, total: Int)? { (pageIndex + 1, pageCount) }
     var controllerProgress: Double { pageCount > 0 ? Double(pageIndex + 1) / Double(pageCount) : 0 }
     var controllerProgressText: String { pageText }
+    var controllerIsAtStart: Bool { pageIndex == 0 }
+    var controllerIsAtEnd: Bool { visiblePageRange.upperBound >= pageCount - 1 }
+    var controllerVisiblePages: BKVisiblePages? {
+        BKVisiblePages(book: (visiblePageRange.lowerBound + 1)...(visiblePageRange.upperBound + 1), bookTotal: pageCount,
+                       chapter: nil, chapterTotal: nil)
+    }
 
     func controllerClose() {
         if let onClose = host.onClose { onClose() } else { dismissReader?() }
     }
 
-    func turnPage(forward: Bool) { go(toPage: pageIndex + (forward ? 1 : -1)) }
+    func turnPage(forward: Bool) {
+        // PDFKit knows how two-up pages pair up.
+        if let pdfView {
+            if forward { pdfView.goToNextPage(nil) } else { pdfView.goToPreviousPage(nil) }
+        } else {
+            go(toPage: pageIndex + (forward ? 1 : -1))
+        }
+    }
+
+    var controllerAllowsSpreads: Bool {
+        get { allowsSpreads }
+        set { allowsSpreads = newValue }
+    }
 
     func go(toFraction fraction: Double) {
         go(toPage: Int((fraction * Double(max(pageCount - 1, 0))).rounded()))
@@ -91,5 +109,35 @@ extension BKPDFReaderViewModel: BKReaderControllerSource {
         guard case let .pdf(id) = result.location,
               let match = searchResults.first(where: { $0.id == id }) else { return }
         select(match)
+    }
+}
+
+// MARK: - Panels
+
+extension BKPDFReaderViewModel {
+
+    func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView? {
+        switch panel {
+        case .contents: return AnyView(contentsPanel(onDone: onDone))
+        case .search(let query):
+            return AnyView(BKPDFSearchView(viewModel: self, onDone: onDone)
+                .onAppear { [weak self] in
+                    if !query.isEmpty, query != self?.searchQuery { self?.search(query) }
+                })
+        case .settings, .share, .pages, .note, .highlightMenu, .footnote, .image: return nil
+        }
+    }
+
+    /// The outline, bookmarks and highlights; `onDone` runs after one is opened.
+    func contentsPanel(onDone: @escaping () -> Void) -> some View {
+        BKContentsView(entries: contentsEntries,
+                       currentSpineIndex: pageIndex,
+                       pageNumber: { entry in entry.spineIndex.map { $0 + 1 } },
+                       markPageNumber: { $0.spineIndex + 1 },
+                       bookByline: title,
+                       highlightMenu: menuConfiguration,
+                       highlightsProvider: { [weak self] in self?.marks ?? [] },
+                       onSelectEntry: { [weak self] in self?.navigate(to: $0); onDone() },
+                       onSelectMark: { [weak self] in self?.navigate(to: $0); onDone() })
     }
 }

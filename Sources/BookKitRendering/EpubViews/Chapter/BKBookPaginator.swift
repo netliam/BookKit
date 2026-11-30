@@ -45,6 +45,8 @@ final class BKBookPaginator {
         let occurrence: Int
     }
 
+    /// Pages per chapter counting each column of a spread as a page (see `getColumnCount`).
+    private(set) var columnCounts: [Int: Int] = [:]
     private(set) var pageCounts: [Int: Int] = [:]
     /// Page (0-based, within its chapter) of every place `locators` asked for, for the current layout.
     private(set) var locatedPages: [LocatedPlace: Int] = [:]
@@ -83,6 +85,7 @@ final class BKBookPaginator {
         self.layout = layout
         self.appearance = appearance
         pageCounts = [:]
+        columnCounts = [:]
         locatedPages = [:]
         searchPages = [:]
         onChange?()
@@ -178,6 +181,7 @@ final class BKBookPaginator {
             // Same sequence as the readers: fonts in place, paginate, let columns settle, measure.
             await webView.waitForLayout()
             let rawCount: String?
+            var rawColumns: String?
             if layout.isVertical {
                 // Returns a number; the bridge only reads strings.
                 rawCount = try? await webView.evaluateJavaScriptAsync("String(applyVerticalPagination())")
@@ -185,11 +189,14 @@ final class BKBookPaginator {
                 _ = try? await webView.evaluateJavaScriptAsync("applyHorizontalPagination()")
                 await webView.waitForLayout()
                 rawCount = try? await webView.evaluateJavaScriptAsync("getHorizontalPageCount()")
+                rawColumns = try? await webView.evaluateJavaScriptAsync("getColumnCount()")
             }
             guard !Task.isCancelled else { return }
             await locate(locators?(spineIndex) ?? [], in: spineIndex, webView: webView, isVertical: layout.isVertical)
             guard !Task.isCancelled else { return }
-            record(Int(rawCount ?? "") ?? 1, for: spineIndex)
+            let count = Int(rawCount ?? "") ?? 1
+            columnCounts[spineIndex] = max(1, Int(rawColumns ?? "") ?? count)
+            record(count, for: spineIndex)
         }
     }
 

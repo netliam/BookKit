@@ -89,6 +89,34 @@ public struct BKReaderSearchResult: Identifiable, Equatable {
     let location: Location
 }
 
+/// The pages on screen: two in a spread (a PDF shown two-up, or an EPUB with two columns), where
+/// each column counts as a page, as in Books ("388 of 767" and "389 of 767").
+public struct BKVisiblePages: Equatable, Sendable {
+    /// Whole-book pages, 1-based. `nil` until an EPUB's pages are counted.
+    public let book: ClosedRange<Int>?
+    public let bookTotal: Int?
+    /// Pages of the chapter, 1-based (EPUB).
+    public let chapter: ClosedRange<Int>?
+    public let chapterTotal: Int?
+
+    /// Pages after the last one on screen, to the end of the chapter (EPUB).
+    public var pagesLeftInChapter: Int? {
+        guard let chapter, let chapterTotal else { return nil }
+        return max(0, chapterTotal - chapter.upperBound)
+    }
+}
+
+/// How a theme looks, for an app's own theme picker (Books' "Aa" tiles).
+public struct BKThemePreview: Equatable, Sendable {
+    public let theme: BKReaderTheme
+    public let background: Color
+    public let text: Color
+    /// Bold for the Bold theme.
+    public let fontWeight: Font.Weight
+    /// The dark palette, used when the system is in dark mode and the reader follows it.
+    public let isDark: Bool
+}
+
 /// A font the reader offers, for an app's own settings UI.
 public struct BKReaderFontOption: Identifiable, Equatable, Sendable {
     /// What `BKReaderController.font` is set to.
@@ -122,7 +150,7 @@ public struct BKReaderFontOption: Identifiable, Equatable, Sendable {
 @MainActor
 public final class BKReaderController: ObservableObject {
 
-    private weak var source: BKReaderControllerSource?
+    fileprivate weak var source: BKReaderControllerSource?
     /// The settings the built-in sheet edits, made fresh each time: its bindings are read once
     /// and would go stale when the reader's settings change elsewhere.
     private var settingsModel: BKReaderSettingsViewModel? { source?.makeSettingsModel() }
@@ -155,6 +183,11 @@ public final class BKReaderController: ObservableObject {
     /// What the built-in progress label says ("415 of 832", "Chapter 3 of 12", "Page 4 of 20").
     public var progressText: String { source?.controllerProgressText ?? "" }
     public var isCurrentPageBookmarked: Bool { source?.isCurrentPageBookmarked ?? false }
+    /// The pages on screen, two in a spread; `nil` until the first page reports where it is.
+    public var visiblePages: BKVisiblePages? { source?.controllerVisiblePages }
+    /// On the first or last page of the book, e.g. to disable page-turn buttons.
+    public var isAtStart: Bool { source?.controllerIsAtStart ?? true }
+    public var isAtEnd: Bool { source?.controllerIsAtEnd ?? true }
     /// "Back to Page 12" after a jump (EPUB), else `nil`; `goBack()` returns there.
     public var backTitle: String? { source?.controllerBackTitle }
     /// Whether the controls should show. Tapping the page toggles it and turning the page hides it,
@@ -225,6 +258,14 @@ public final class BKReaderController: ObservableObject {
     }
     public static let textSizeRange = 0...7
 
+    /// How `theme` looks in the reader now: dark or light as the reader would use it, with the
+    /// colors the reader changed in Customize. The plain palettes are `BKReaderTheme.palette(isDark:)`.
+    public func preview(of theme: BKReaderTheme) -> BKThemePreview {
+        let appearance = settingsModel?.previewAppearance(for: theme) ?? BKReaderAppearance(theme: theme, isDark: false)
+        return BKThemePreview(theme: theme, background: appearance.backgroundColor, text: appearance.textColor,
+                              fontWeight: theme.fontWeight > 400 ? .bold : .regular, isDark: appearance.isDark)
+    }
+
     public var theme: BKReaderTheme {
         get { settingsModel?.selectedTheme ?? .original }
         set { settingsModel?.select(newValue) }
@@ -286,9 +327,54 @@ public final class BKReaderController: ObservableObject {
             model.setWordSpacing(newValue.wordSpacing)
         }
     }
+    /// Two pages side by side when the reader is at least 800 points wide (EPUB and PDF), like
+    /// Books' "Allow Multiple Columns". On by default.
+    public var allowsSpreads: Bool {
+        get { source?.controllerAllowsSpreads ?? true }
+        set { source?.controllerAllowsSpreads = newValue }
+    }
+
     public var rotationLock: Bool {
         get { settingsModel?.rotationLock ?? false }
         set { settingsModel?.setRotationLock(newValue) }
+    }
+}
+
+// MARK: - Built-in panels anywhere
+
+/// One of the reader's built-in panels, to show where the app wants it (a popover on Mac, a sidebar)
+/// instead of the sheet the reader would open: `.contents`, `.search`, `.settings` and `.note` (EPUB),
+/// `.contents` and `.search` (PDF), `.pages` (comics). Empty for panels a reader doesn't have.
+///
+/// It closes itself (`dismiss`) after a contents entry, mark or search result is opened, or its Close
+/// button is tapped; pass `onDone` to do something else.
+///
+/// ```swift
+/// .popover(isPresented: $showsContents) {
+///     BKReaderPanelView(.contents, controller: reader)
+///         .frame(width: 360, height: 520)
+/// }
+/// ```
+public struct BKReaderPanelView: View {
+    private let panel: BKReaderPanel
+    @ObservedObject private var controller: BKReaderController
+    private let onDone: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
+
+    public init(_ panel: BKReaderPanel, controller: BKReaderController, onDone: (() -> Void)? = nil) {
+        self.panel = panel
+        self.controller = controller
+        self.onDone = onDone
+    }
+
+    public var body: some View {
+        controller.panelView(panel) { if let onDone { onDone() } else { dismiss() } } ?? AnyView(EmptyView())
+    }
+}
+
+extension BKReaderController {
+    func panelView(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView? {
+        source?.makePanel(panel, onDone: onDone)
     }
 }
 
@@ -304,6 +390,9 @@ protocol BKReaderControllerSource: AnyObject {
     var controllerProgress: Double { get }
     var controllerProgressText: String { get }
     var controllerBackTitle: String? { get }
+    var controllerVisiblePages: BKVisiblePages? { get }
+    var controllerIsAtStart: Bool { get }
+    var controllerIsAtEnd: Bool { get }
     var isChromeVisible: Bool { get set }
     var isCurrentPageBookmarked: Bool { get }
     var contentsEntries: [BKContentsEntry] { get }
@@ -329,6 +418,10 @@ protocol BKReaderControllerSource: AnyObject {
 
     /// The settings the built-in sheet edits (EPUB); `nil` for readers without settings.
     func makeSettingsModel() -> BKReaderSettingsViewModel?
+    /// Two pages side by side on wide views (EPUB and PDF).
+    var controllerAllowsSpreads: Bool { get set }
+    /// A built-in panel's view, for `BKReaderPanelView`; `nil` when this reader has none.
+    func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView?
 }
 
 extension BKReaderControllerSource {
@@ -336,6 +429,10 @@ extension BKReaderControllerSource {
     var controllerBackTitle: String? { nil }
     func goBack() {}
     func makeSettingsModel() -> BKReaderSettingsViewModel? { nil }
+    var controllerAllowsSpreads: Bool {
+        get { false }
+        set {}
+    }
 }
 
 /// What a reader does to present a panel: ask the app first, else show its own.

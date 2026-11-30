@@ -167,7 +167,7 @@ private struct BKComicPageSlider: View {
 }
 
 /// Every page as a thumbnail, or only the bookmarked ones.
-private struct BKComicPagesView: View {
+struct BKComicPagesView: View {
     @ObservedObject var viewModel: BKComicReaderViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var bookmarksOnly = false

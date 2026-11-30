@@ -311,6 +311,24 @@ The controller has:
   (from `fonts`), `lineGuide`, `lineGuideStyle`, `textLayout` and `rotationLock`. They're saved like the built-in
   sheet's.
 
+For a layout like Books on Mac (controls in the title bar, arrows in the margins, a page number under each page):
+- **`visiblePages`** gives the pages on screen. In a spread each column is a page, as in Books: `book` (e.g.
+  `388...389`), `bookTotal`, `chapter`, `chapterTotal` and `pagesLeftInChapter`.
+- **`isAtStart` / `isAtEnd`** tell when to disable the page arrows.
+- **`allowsSpreads`** shows two pages side by side when the reader is at least 800 points wide, for EPUB and PDF
+  (two-up, with the first page alone as a cover).
+- **`preview(of:)`** gives a theme's colors and weight as the reader would use them, for Books-style "Aa" tiles.
+  `BKReaderTheme.palette(isDark:)` and `fontWeight` give the plain values.
+- **`BKReaderPanelView(.contents, controller:)`** shows a built-in panel (`.contents`, `.search(_:)`, `.settings`,
+  `.note(_:)`, `.pages`) wherever you put it, such as a popover. It closes itself when an entry or result is
+  opened.
+
+```swift
+.popover(isPresented: $showsContents) {
+    BKReaderPanelView(.contents, controller: reader).frame(width: 360, height: 520)
+}
+```
+
 The reader view makes its view model once and keeps it while the view stays in place, so building it inside a view
 that redraws (as above) is fine. Give it an `.id` to open a different book in the same place.
 
@@ -326,7 +344,9 @@ let place = await converter.coords(fromCFI: "epubcfi(/6/4[ch1]!/4/2/1:5)")   // 
 ```
 
 The spine step (`/6` above) is `<spine>`'s real position in the book's OPF (`BKEpubBook.spineStep`), as foliate-js and
-epub.js compute it.
+epub.js compute it. The rest of the path is counted in the chapter file parsed as XHTML, as those readers count it,
+not in the page the reader shows (parsed as HTML, without the book's scripts). A `<script>` in the body, a
+self-closing `<div/>` or a table without `<tbody>` would otherwise put the two at different steps.
 
 ## 🔍 Search
 

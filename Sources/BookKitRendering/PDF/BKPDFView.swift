@@ -16,6 +16,8 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
 
     private enum Constants {
         static let edgeTapFraction: CGFloat = 0.2
+        /// As wide as EPUB spreads need (`SPREAD_MIN_WIDTH` in EpubUtil.js).
+        static let twoUpMinWidth: CGFloat = 800
     }
 
     weak var viewModel: BKPDFReaderViewModel?
@@ -34,6 +36,29 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
         super.init(coder: coder)
         addInteraction(highlightMenu)
     }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateLayout()
+    }
+
+    /// One page turned like a book, or two side by side (the first alone, as a cover) when the view
+    /// is wide enough and spreads are allowed. PDFKit's page view controller only does single pages.
+    func updateLayout() {
+        guard let viewModel, bounds.width > 0 else { return }
+        let twoUp = viewModel.allowsSpreads && bounds.width >= Constants.twoUpMinWidth && viewModel.pageCount > 1
+        guard twoUp != viewModel.isTwoUp || !isLaidOut else { return }
+        isLaidOut = true
+        let page = currentPage
+        displayMode = twoUp ? .twoUp : .singlePage
+        displaysAsBook = twoUp
+        usePageViewController(!twoUp, withViewOptions: [UIPageViewController.OptionsKey.interPageSpacing: 16])
+        autoScales = true
+        if let page { go(to: page) }
+        viewModel.isTwoUp = twoUp
+    }
+
+    private var isLaidOut = false
 
     /// Adds the tap recognizer once PDFKit has installed its own (so double-tap zoom wins).
     func installTapHandling() {
@@ -159,19 +184,20 @@ struct BKPDFContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> BKPDFView {
         let view = BKPDFView()
         view.viewModel = viewModel
-        view.displayMode = .singlePage
         view.displayDirection = .horizontal
         view.autoScales = true
         view.backgroundColor = .secondarySystemBackground
         view.document = viewModel.document
-        view.usePageViewController(true, withViewOptions: [UIPageViewController.OptionsKey.interPageSpacing: 16])
+        view.updateLayout()
         view.installTapHandling()
         viewModel.pdfView = view
         context.coordinator.observe(view, viewModel: viewModel)
         return view
     }
 
-    func updateUIView(_ view: BKPDFView, context: Context) {}
+    func updateUIView(_ view: BKPDFView, context: Context) {
+        view.updateLayout()
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 

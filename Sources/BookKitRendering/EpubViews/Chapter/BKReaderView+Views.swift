@@ -88,59 +88,13 @@ extension BKReaderView {
 // MARK: - Sheets
 
 extension BKReaderView {
-    var sheetContentsView: some View {
-        BKContentsView(
-            entries: viewModel.contentsEntries,
-            currentSpineIndex: viewModel.currentSelection,
-            pageNumber: { viewModel.bookPage(for: $0) },
-            markPageNumber: { viewModel.bookPage(for: $0) },
-            bookByline: viewModel.bookByline,
-            highlightMenu: viewModel.configuration.highlightMenu,
-            highlightsProvider: {
-                await viewModel.allHighlights()
-            },
-            onSelectEntry: { entry in
-                viewModel.navigate(to: entry)
-            },
-            onSelectMark: { highlight in
-                viewModel.navigate(to: highlight)
-            }
-        )
-    }
-
-    var sheetSearchView: some View {
-        NavigationStack {
-            BKSearchViewBuilder().build(viewModel: viewModel.searchViewModel)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(L("Close")) {
-                            viewModel.showSearch = false
-                        }
-                    }
-                }
-        }
-    }
+    var sheetContentsView: some View { viewModel.contentsPanel(onDone: {}) }
+    var sheetSearchView: some View { viewModel.searchPanel(onDone: { viewModel.showSearch = false }) }
 
     var sheetSettingsView: some View {
-        BKReaderSettingsViewBuilder().build(
-            fontSize: $viewModel.textSize,
-            textFont: $viewModel.textFont,
-            theme: $viewModel.theme,
-            followsSystemAppearance: $viewModel.followsSystemAppearance,
-            orientation: $viewModel.orientation,
-            pageTransition: $viewModel.pageTransition,
-            lineFocus: $viewModel.lineFocus,
-            lineFocusStyle: $viewModel.lineFocusStyle,
-            textLayout: $viewModel.textLayout,
-            rotationLock: $viewModel.rotationLock,
-            themeColors: $viewModel.themeColors,
-            systemIsDark: viewModel.systemIsDark,
-            userPreferences: viewModel.userPreferences,
-            configuration: viewModel.configuration,
-            windowScene: viewModel.windowScene
-        )
-        .presentationDetents([.height(BKReaderChrome.settingsSheetHeight), .large])
-        .presentationDragIndicator(.visible)
+        viewModel.settingsPanel()
+            .presentationDetents([.height(BKReaderChrome.settingsSheetHeight), .large])
+            .presentationDragIndicator(.visible)
     }
 }
 

@@ -40,6 +40,11 @@ extension BKComicReaderViewModel: BKReaderControllerSource {
     var controllerPage: (page: Int, total: Int)? { (pageIndex + 1, pageCount) }
     var controllerProgress: Double { pageCount > 0 ? Double(pageIndex + 1) / Double(pageCount) : 0 }
     var controllerProgressText: String { pageText }
+    var controllerIsAtStart: Bool { pageIndex == 0 }
+    var controllerIsAtEnd: Bool { pageIndex >= pageCount - 1 }
+    var controllerVisiblePages: BKVisiblePages? {
+        BKVisiblePages(book: (pageIndex + 1)...(pageIndex + 1), bookTotal: pageCount, chapter: nil, chapterTotal: nil)
+    }
     var contentsEntries: [BKContentsEntry] { [] }
 
     func controllerClose() {
@@ -75,4 +80,12 @@ extension BKComicReaderViewModel: BKReaderControllerSource {
     var controllerSearchResults: [BKReaderSearchResult] { [] }
     var controllerIsSearching: Bool { false }
     func go(to result: BKReaderSearchResult) {}
+}
+
+extension BKComicReaderViewModel {
+    func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView? {
+        // The page grid closes itself (dismiss) when a page is chosen.
+        if case .pages = panel { return AnyView(BKComicPagesView(viewModel: self)) }
+        return nil
+    }
 }

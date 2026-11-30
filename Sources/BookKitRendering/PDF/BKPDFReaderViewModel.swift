@@ -37,6 +37,10 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
 
     @Published private(set) var pageIndex = 0
     @Published var isChromeVisible = false
+    /// Two pages side by side on wide views (see `BKPDFView.updateLayout`).
+    @Published var allowsSpreads = true
+    /// Whether two pages show side by side now; set by the view.
+    @Published var isTwoUp = false
     @Published var showContents = false
     @Published var showSearch = false
     @Published var showShare = false
@@ -79,6 +83,14 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
     }
 
     var pageCount: Int { document.pageCount }
+
+    /// Pages on screen (0-based): two side by side, except the first (shown alone, as a cover) and a
+    /// lone last page. With the cover alone, pairs start at odd pages; PDFKit may report either one.
+    var visiblePageRange: ClosedRange<Int> {
+        guard isTwoUp, pageIndex > 0 else { return pageIndex...pageIndex }
+        let first = pageIndex % 2 == 1 ? pageIndex : pageIndex - 1
+        return first...min(first + 1, pageCount - 1)
+    }
 
     var pageText: String {
         String(format: L("%lld of %lld"), pageIndex + 1, max(pageCount, 1))

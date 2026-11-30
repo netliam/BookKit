@@ -86,6 +86,8 @@ final class BKPageWebViewController: UIViewController {
     /// 0-based page within the chapter. `nil` until the chapter has been paginated.
     private(set) var pageIndex: Int?
     private(set) var pageCount: Int?
+    /// Pages counting each column of a spread (see `getColumnCount` in EpubUtil.js).
+    private(set) var columnCount: Int?
     var isLoaded: Bool { pageIndex != nil }
 
     weak var delegate: BKPageWebViewControllerDelegate?
@@ -302,6 +304,7 @@ final class BKPageWebViewController: UIViewController {
 
         let rawCount = try? await webView.evaluateJavaScriptAsync(JSMethod.getHorizontalPageCount.rawValue)
         let count = max(1, Int(rawCount ?? "") ?? 1)
+        columnCount = (try? await webView.evaluateJavaScriptAsync("getColumnCount()")).flatMap { Int($0 ?? "") } ?? count
         await showPage(count: count, highlightsLoaded: false)
     }
 

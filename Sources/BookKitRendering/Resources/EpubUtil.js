@@ -193,6 +193,26 @@
         return String(Math.max(0, getPageFromCoords(mark)));
     }
 
+    // Pages counting each column of a spread as its own page, like Books: every screen holds
+    // columnsPerPage() columns, but a chapter's last screen may only fill its first.
+    // shortcut: decided by where the last text ends, so a picture alone in the last column isn't counted.
+    function getColumnCount() {
+        const screens = parseInt(getHorizontalPageCount(), 10);
+        const perPage = columnsPerPage();
+        if (perPage === 1 || window.bkFixedLayout) return String(screens);
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let n, last = null;
+        while ((n = walker.nextNode())) if (n.nodeValue.trim()) last = n;
+        if (!last) return String(screens * perPage);
+        const range = document.createRange();
+        range.selectNodeContents(last);
+        const rects = range.getClientRects();
+        const r = rects[rects.length - 1];
+        if (!r) return String(screens * perPage);
+        const column = Math.floor((r.left + window.scrollX) / (window.innerWidth / perPage));
+        return String(Math.max(screens * perPage - 1, Math.min(column + 1, screens * perPage)));
+    }
+
     function scrollToHorizontalPage(page) {
         const offset = window.innerWidth * page;
         window.scrollTo(offset, 0);
@@ -415,18 +435,20 @@
         return out;
     }
 
+    function isCFIText(n) { return n.nodeType === 3 || n.nodeType === 4; }
+
     function cfiStepsTo(node, offset) {
-        const root = document.documentElement;
+        const root = node.ownerDocument.documentElement;
         const steps = [];
         let el = node;
-        if (node.nodeType === 3) {
+        if (isCFIText(node)) {
             let parent = node.parentNode;
             while (parent && isHighlightElement(parent)) parent = parent.parentNode;
             // Odd step: the run of text after the k-th element child; offset counts the run's text before.
             let k = 0, before = 0;
             for (const n of cfiChildren(parent)) {
                 if (n === node) break;
-                if (n.nodeType === 1) { k++; before = 0; } else if (n.nodeType === 3) before += n.nodeValue.length;
+                if (n.nodeType === 1) { k++; before = 0; } else if (isCFIText(n)) before += n.nodeValue.length;
             }
             steps.push('/' + (2 * k + 1) + ':' + (before + offset));
             el = parent;
@@ -439,8 +461,8 @@
         return steps.reverse();
     }
 
-    function cfiPoint(steps) {
-        let node = document.documentElement;
+    function cfiPoint(steps, doc) {
+        let node = (doc || document).documentElement;
         for (let i = 0; i < steps.length; i++) {
             const m = /^(\d+)(?:\[[^\]]*\])?(?::(\d+))?$/.exec(steps[i]);
             if (!m || !node) return null;
@@ -455,7 +477,7 @@
             let k = 0, left = offset || 0, last = null;
             for (const n of children) {
                 if (n.nodeType === 1) { if (k === (index - 1) / 2) break; k++; continue; }
-                if (n.nodeType !== 3 || k !== (index - 1) / 2) continue;
+                if (!isCFIText(n) || k !== (index - 1) / 2) continue;
                 last = n;
                 if (left <= n.nodeValue.length) return [n, left];
                 left -= n.nodeValue.length;
@@ -476,7 +498,11 @@
     function coordsToCFI(coords) {
         const ends = String(coords).split(',').map(nodeAtCoords);
         if (ends.some(function (e) { return !e; })) return '';
-        const paths = ends.map(function (e) { return cfiStepsTo(e[0], e[1]); });
+        return joinCFIPaths(ends.map(function (e) { return cfiStepsTo(e[0], e[1]); }));
+    }
+
+    // One path, or the range form with the common part first.
+    function joinCFIPaths(paths) {
         if (paths.length === 1) return paths[0].join('');
         let common = 0;
         while (common < paths[0].length - 1 && common < paths[1].length - 1 && paths[0][common] === paths[1][common]) common++;
@@ -490,6 +516,93 @@
         const coords = full.map(function (p) {
             const point = cfiPoint(p.split('/').filter(Boolean));
             return point ? getCoordFromNode(point[0], point[1]) : null;
+        });
+        return coords.some(function (c) { return !c; }) ? '' : coords.join(',');
+    }
+
+    // --------------------------------------------------
+    // CFIs against the chapter file
+    // --------------------------------------------------
+    // The reader shows the chapter parsed as HTML and without its scripts, but other readers
+    // (foliate-js, epub.js) count steps in the file parsed as XHTML: a <script> in the body, a
+    // self-closing <div/> or a table without <tbody> make the two disagree. So points are matched by
+    // their place in the body's text, which both share, and steps are counted in the file.
+    let sourceDoc = null;
+    function setCFISource(xhtml) {
+        const parser = new DOMParser();
+        sourceDoc = parser.parseFromString(String(xhtml), 'application/xhtml+xml');
+        // Not well-formed XML: other readers fall back to HTML too.
+        if (sourceDoc.getElementsByTagName('parsererror').length) sourceDoc = parser.parseFromString(String(xhtml), 'text/html');
+        return 'ok';
+    }
+
+    // Text both versions have: not inside script, style or noscript (whose content one parser
+    // reads as text and the other as markup, or which the reader removes).
+    function bodyText(doc) {
+        const out = [];
+        const root = doc.body || doc.documentElement;
+        const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_CDATA_SECTION);
+        let n;
+        outer: while ((n = walker.nextNode())) {
+            for (let el = n.parentNode; el && el !== root; el = el.parentNode) {
+                if (/^(script|style|noscript)$/i.test(el.localName || '')) continue outer;
+            }
+            out.push(n);
+        }
+        return out;
+    }
+
+    // Characters of body text before a point (a text node and offset, or the start of an element).
+    function textIndex(texts, node, offset) {
+        let total = 0;
+        for (const t of texts) {
+            if (t === node) return total + offset;
+            if (node.nodeType === 1 && (node.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)) return total;
+            total += t.nodeValue.length;
+        }
+        return total;
+    }
+
+    // The point at a text index; an end on a node boundary stays in the earlier node.
+    function pointAtIndex(texts, index, isEnd) {
+        let total = 0;
+        for (const t of texts) {
+            const length = t.nodeValue.length;
+            if (isEnd ? index <= total + length : index < total + length) return [t, index - total];
+            total += length;
+        }
+        const last = texts[texts.length - 1];
+        return last ? [last, last.nodeValue.length] : null;
+    }
+
+    // coords → the chapter part of a CFI, counted in the file (see setCFISource).
+    // shortcut: a point on an element without text (an image) moves to the next text; chapters with
+    // no text at all use the reader's own document.
+    function coordsToSourceCFI(coords) {
+        if (!sourceDoc) return coordsToCFI(coords);
+        const readerTexts = bodyText(document), sourceTexts = bodyText(sourceDoc);
+        if (!readerTexts.length || !sourceTexts.length) return coordsToCFI(coords);
+        const ends = String(coords).split(',').map(nodeAtCoords);
+        if (ends.some(function (e) { return !e; })) return '';
+        const points = ends.map(function (e, i) {
+            return pointAtIndex(sourceTexts, textIndex(readerTexts, e[0], e[1]), i === 1);
+        });
+        if (points.some(function (p) { return !p; })) return '';
+        return joinCFIPaths(points.map(function (p) { return cfiStepsTo(p[0], p[1]); }));
+    }
+
+    // The chapter part of a CFI counted in the file → coords. '' when it doesn't resolve.
+    function sourceCFIToCoords(path) {
+        if (!sourceDoc) return cfiToCoords(path);
+        const readerTexts = bodyText(document), sourceTexts = bodyText(sourceDoc);
+        if (!readerTexts.length || !sourceTexts.length) return cfiToCoords(path);
+        const parts = String(path).split(',');
+        const full = parts.length === 3 ? [parts[0] + parts[1], parts[0] + parts[2]] : [parts[0]];
+        const coords = full.map(function (p, i) {
+            const point = cfiPoint(p.split('/').filter(Boolean), sourceDoc);
+            if (!point) return null;
+            const reader = pointAtIndex(readerTexts, textIndex(sourceTexts, point[0], point[1]), i === 1);
+            return reader ? getCoordFromNode(reader[0], reader[1]) : null;
         });
         return coords.some(function (c) { return !c; }) ? '' : coords.join(',');
     }
@@ -1298,6 +1411,7 @@
         scrollToLastHorizontalPage,
         scrollToFirstHorizontalPage,
         getHorizontalPageCount,
+        getColumnCount,
         getPageFromCoordsHorizontal,
         scrollToHorizontalPage,
         scrollToVerticalPage,
@@ -1306,6 +1420,9 @@
         searchOccurrencePages,
         callHighlightURL,
         coordsToCFI,
+        setCFISource,
+        coordsToSourceCFI,
+        sourceCFIToCoords,
         cfiToCoords,
         getVisibleLineRects,
         getPageForElementId,

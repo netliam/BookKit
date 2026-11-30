@@ -9,7 +9,11 @@ import WebKit
 import BookKitCore
 
 /// Converts the reader's positions (`coords`, as in `BKReadingPosition` and `BKHighlight`) to EPUB
-/// CFIs and back, to sync with readers that use CFIs (epub.js and others).
+/// CFIs and back, to sync with readers that use CFIs (foliate-js, epub.js and others).
+///
+/// Steps are counted in the chapter file as XHTML, as those readers count them, not in the page the
+/// reader shows (parsed as HTML, without the book's scripts). Points are matched between the two by
+/// their place in the chapter's text.
 ///
 /// It lays the chapter out off screen, so it works without a reader open. It keeps the last
 /// chapter loaded: convert a book's highlights chapter by chapter, with one converter.
@@ -34,7 +38,7 @@ public final class BKCFIConverter {
     /// `epubcfi(/6/N[idref]!…)` for a position (`"a"`) or a highlight range (`"a,b"`).
     public func cfi(fromCoords coords: String, spineIndex: Int) async -> String? {
         guard book.spine.indices.contains(spineIndex), await load(spineIndex),
-              let path = try? await webView?.evaluateJavaScriptAsync("coordsToCFI(\(Self.jsLiteral(coords)))"),
+              let path = try? await webView?.evaluateJavaScriptAsync("coordsToSourceCFI(\(Self.jsLiteral(coords)))"),
               !path.isEmpty else { return nil }
         return "epubcfi(\(Self.spineStep(spineIndex, in: book))!\(path))"
     }
@@ -42,7 +46,7 @@ public final class BKCFIConverter {
     /// The chapter and coords a CFI points to (a point, or a range as `"a,b"`).
     public func coords(fromCFI cfi: String) async -> (spineIndex: Int, coords: String)? {
         guard let (spineIndex, path) = Self.split(cfi, in: book), await load(spineIndex),
-              let coords = try? await webView?.evaluateJavaScriptAsync("cfiToCoords(\(Self.jsLiteral(path)))"),
+              let coords = try? await webView?.evaluateJavaScriptAsync("sourceCFIToCoords(\(Self.jsLiteral(path)))"),
               !coords.isEmpty else { return nil }
         return (spineIndex, coords)
     }
@@ -86,7 +90,10 @@ public final class BKCFIConverter {
                                              userPreferences: BKUserPreferencesMock(),
                                              appearance: BKReaderAppearance(theme: .original, isDark: false),
                                              fixedLayout: book.isFixedLayout(spineIndex: spineIndex))
-        guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView) else {
+        guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView),
+              let source = try? String(contentsOf: chapterURL, encoding: .utf8),
+              (try? await webView.callAsyncJavaScript("return setCFISource(source)", arguments: ["source": source],
+                                                     in: nil, contentWorld: .page)) != nil else {
             loadedSpineIndex = nil
             return false
         }

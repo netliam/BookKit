@@ -166,9 +166,30 @@ In total, against `main`: 74 files changed, about 8.4k insertions. The last eigh
   stay internal).
 - **Not exposed:** custom theme colors (Customize) and the comic page grid's thumbnails.
 
+## Mac layout support and CFIs against the file (Bow item 18, #13)
+
+- **Visible pages:** `BKReaderController.visiblePages` (`BKVisiblePages`). In a spread each column counts as a page,
+  like Books. `getColumnCount()` in EpubUtil.js counts the columns with text, from where the last text ends (CSS
+  balances a screen's columns, so a short last screen can still fill both). The paginator keeps `columnCounts`
+  next to `pageCounts`, and the paged reader reads the chapter on screen from `BKPageWebViewController.columnCount`.
+  Page numbers in the built-in UI still count screens.
+- **`isAtStart` / `isAtEnd`** on the controller.
+- **PDF two-up:** `BKPDFView.updateLayout()` switches to PDFKit's `.twoUp` (with `displaysAsBook`, so the first
+  page is alone) at 800 points wide, unless `allowsSpreads` is off. PDFKit's page view controller only does single
+  pages. In two-up, PDFKit may report either page of a pair as current; `visiblePageRange` works out the pair.
+- **Theme previews:** `BKReaderTheme.palette(isDark:)` and `fontWeight` are public; `controller.preview(of:)` adds
+  the custom colors and dark mode as the reader would use them.
+- **Panels anywhere:** `BKReaderPanelView` shows a built-in panel through `makePanel(_:onDone:)` on each view
+  model. The reader's own sheets are built the same way (`contentsPanel`, `searchPanel`, `settingsPanel`).
+- **CFIs against the chapter file:** `BKCFIConverter` gives the converter's web view the chapter file
+  (`setCFISource`). `coordsToSourceCFI` / `sourceCFIToCoords` map a point between the shown page and the file
+  (parsed as XHTML, as foliate-js does) by its offset in the body text, skipping script, style and noscript
+  content, then count steps in the file. Tested with hand-worked foliate-js CFIs for a chapter with a self-closing
+  `<div/>`, a `<script>` and a table without `<tbody>`. Not yet compared with CFIs made in Grimmory's web reader.
+
 ## Testing
 
-- Uses Swift Testing (183 tests). WebKit-backed suites are nested under `WebKitBackedTests` (in `BKSearchHighlightJSTests.swift`), which runs serially.
+- Uses Swift Testing (190 tests). WebKit-backed suites are nested under `WebKitBackedTests` (in `BKSearchHighlightJSTests.swift`), which runs serially.
 - Run via `xcodebuild`, because Xcode's in-memory file list can be stale for new files:
 
   ```sh

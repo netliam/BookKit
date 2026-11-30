@@ -91,15 +91,7 @@ public struct BKPDFReaderView: View {
             .navigationBarBackButtonHidden(true)
             .statusBarHidden(!showsChrome)
             .sheet(isPresented: $viewModel.showContents) {
-                BKContentsView(entries: viewModel.contentsEntries,
-                               currentSpineIndex: viewModel.pageIndex,
-                               pageNumber: { entry in entry.spineIndex.map { $0 + 1 } },
-                               markPageNumber: { $0.spineIndex + 1 },
-                               bookByline: viewModel.title,
-                               highlightMenu: viewModel.menuConfiguration,
-                               highlightsProvider: { [viewModel] in viewModel.marks },
-                               onSelectEntry: { viewModel.navigate(to: $0) },
-                               onSelectMark: { viewModel.navigate(to: $0) })
+                viewModel.contentsPanel(onDone: {})
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
@@ -205,8 +197,10 @@ private struct BKPDFPageSlider: View {
 }
 
 /// Search sheet: matches with their page and surrounding text.
-private struct BKPDFSearchView: View {
+struct BKPDFSearchView: View {
     @ObservedObject var viewModel: BKPDFReaderViewModel
+    /// Runs after a result is opened or Close; `nil` dismisses (the sheet).
+    var onDone: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -219,6 +213,7 @@ private struct BKPDFSearchView: View {
                 ForEach(viewModel.searchResults) { result in
                     Button {
                         viewModel.select(result)
+                        onDone?()
                     } label: {
                         HStack(alignment: .top) {
                             Text(result.snippet)
@@ -249,7 +244,7 @@ private struct BKPDFSearchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(L("Close")) { dismiss() }
+                    Button(L("Close")) { if let onDone { onDone() } else { dismiss() } }
                 }
             }
         }
