@@ -129,7 +129,7 @@ enum BKFontFamily: String {
 
 /// Reading themes, modelled on Apple Books. Each has a light and a dark palette; which one is used
 /// depends on `BKReaderAppearance` (the "match system dark mode" setting and the system appearance).
-enum BKReaderTheme: String, CaseIterable {
+public enum BKReaderTheme: String, CaseIterable, Sendable {
     case original
     case quiet
     case paper
@@ -137,7 +137,7 @@ enum BKReaderTheme: String, CaseIterable {
     case calm
     case focus
 
-    var name: String {
+    public var name: String {
         switch self {
         case .original: L("Original")
         case .quiet: L("Quiet")
@@ -274,11 +274,11 @@ enum BKBookrOrientation: String {
 // MARK: - BKPageTransition
 
 /// Page turn animation used by the horizontal (paged) reader.
-enum BKPageTransition: String {
+public enum BKPageTransition: String, Sendable {
     case curl
     case slide
 
-    var name: String {
+    public var name: String {
         switch self {
         case .curl:
             L("Curl")
@@ -296,7 +296,7 @@ enum BKPageTransition: String {
         }
     }
 
-    static let allCases: [BKPageTransition] = [
+    public static let allCases: [BKPageTransition] = [
         .curl,
         .slide
     ]
@@ -305,14 +305,14 @@ enum BKPageTransition: String {
 // MARK: - Text layout
 
 /// Line spacing, a setting in Books' Customize. `original` keeps the book's own.
-enum BKLineSpacing: String, CaseIterable, Sendable {
+public enum BKLineSpacing: String, CaseIterable, Sendable {
     case original
     case tight
     case normal
     case relaxed
     case loose
 
-    var name: String {
+    public var name: String {
         switch self {
         case .original: L("Original")
         case .tight: L("Tight")
@@ -335,12 +335,12 @@ enum BKLineSpacing: String, CaseIterable, Sendable {
 }
 
 /// Page margins at the left and right of the text.
-enum BKPageMargins: String, CaseIterable, Sendable {
+public enum BKPageMargins: String, CaseIterable, Sendable {
     case narrow
     case normal
     case wide
 
-    var name: String {
+    public var name: String {
         switch self {
         case .narrow: L("Narrow")
         case .normal: L("Normal")
@@ -360,18 +360,29 @@ enum BKPageMargins: String, CaseIterable, Sendable {
 
 /// Line spacing, margins and justification: settings that change where text falls on the page,
 /// so changing one lays the book out again.
-struct BKTextLayout: Equatable, Sendable {
-    var lineSpacing: BKLineSpacing = .original
-    var margins: BKPageMargins = .normal
+public struct BKTextLayout: Equatable, Sendable {
+    public var lineSpacing: BKLineSpacing = .original
+    public var margins: BKPageMargins = .normal
     /// Justified, like the reader has always been; off aligns text to the start of the line.
-    var justified: Bool = true
+    public var justified: Bool = true
     /// Two columns side by side on wide pages (Books' "Allow Multiple Columns"); see `columnsPerPage` in EpubUtil.js.
-    var allowsSpreads: Bool = true
+    public var allowsSpreads: Bool = true
     /// Extra space between letters and between words, as steps (0 is the book's own).
-    var characterSpacing: Int = 0
-    var wordSpacing: Int = 0
+    public var characterSpacing: Int = 0
+    public var wordSpacing: Int = 0
 
-    static let spacingSteps = 0...4
+    public init(lineSpacing: BKLineSpacing = .original, margins: BKPageMargins = .normal, justified: Bool = true,
+                allowsSpreads: Bool = true, characterSpacing: Int = 0, wordSpacing: Int = 0) {
+        self.lineSpacing = lineSpacing
+        self.margins = margins
+        self.justified = justified
+        self.allowsSpreads = allowsSpreads
+        self.characterSpacing = characterSpacing
+        self.wordSpacing = wordSpacing
+    }
+
+    /// The steps `characterSpacing` and `wordSpacing` take.
+    public static let spacingSteps = 0...4
 
     /// `letter-spacing` for a step, in em.
     static func characterSpacingEm(_ step: Int) -> Double { Double(step) * 0.02 }

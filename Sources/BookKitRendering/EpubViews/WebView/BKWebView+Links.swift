@@ -43,13 +43,15 @@ extension BKWebView {
 
     /// Opens a picture from the book full screen, to zoom into.
     func showImage(_ image: UIImage, description: String) {
-        guard let presenter = parentViewController else { return }
+        guard viewModel.configuration.presentPanel?(.image(image)) != true,
+              let presenter = parentViewController else { return }
         presenter.present(BKImageViewerController(image: image, description: description), animated: true)
     }
 
     /// Shows a note in a popover pointing at its reference, like Books.
     func showFootnote(_ text: String, at rect: CGRect) {
-        guard let presenter = parentViewController else { return }
+        guard viewModel.configuration.presentPanel?(.footnote(text)) != true,
+              let presenter = parentViewController else { return }
         let appearance = readerAppearance
         let content = BKFootnoteView(text: text, appearance: appearance)
         let controller = UIHostingController(rootView: content)

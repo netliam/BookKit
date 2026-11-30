@@ -10,13 +10,13 @@ import WebKit
 import CoreImage
 
 /// How the lines around the focused one are de-emphasized.
-enum BKLineFocusStyle: String, CaseIterable {
+public enum BKLineFocusStyle: String, CaseIterable, Sendable {
     /// Dims the other lines and outlines the focused one, like the Apple Books line guide.
     case guide
     /// Blurs the other lines (a Gaussian blur of the page, in the theme's own colors).
     case blur
 
-    var name: String {
+    public var name: String {
         switch self {
         case .guide: L("Guide")
         case .blur: L("Blur")

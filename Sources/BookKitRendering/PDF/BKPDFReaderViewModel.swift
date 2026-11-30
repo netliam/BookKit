@@ -28,6 +28,10 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
     let bookId: String
     let title: String
     let menuConfiguration: BKHighlightMenuConfiguration
+    /// The app's controls, menu, panels and close.
+    let host: BKReaderHostOptions
+    /// Dismisses the reader view (set by the view, which has the environment's `dismiss`).
+    var dismissReader: (() -> Void)?
     private let highlightStore: BKHighlightStoreProtocol?
     private let positionStore: BKReadingPositionStoreProtocol?
 
@@ -58,7 +62,9 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
          bookId: String,
          highlightStore: BKHighlightStoreProtocol?,
          positionStore: BKReadingPositionStoreProtocol?,
-         menuConfiguration: BKHighlightMenuConfiguration) {
+         menuConfiguration: BKHighlightMenuConfiguration,
+         host: BKReaderHostOptions = BKReaderHostOptions()) {
+        self.host = host
         self.document = document
         self.fileURL = fileURL
         self.bookId = bookId
@@ -294,8 +300,7 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
 
     /// Opens search for `text` (the selection menu's Search).
     func searchBook(for text: String) {
-        search(text)
-        showSearch = true
+        present(.search(text))
     }
 
     private func appendResults(_ matches: [PDFSelection]) {

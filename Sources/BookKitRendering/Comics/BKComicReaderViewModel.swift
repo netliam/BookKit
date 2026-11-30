@@ -15,6 +15,10 @@ final class BKComicReaderViewModel: ObservableObject {
 
     let book: BKComicBook
     let bookId: String
+    /// The app's controls, menu, panels and close.
+    let host: BKReaderHostOptions
+    /// Dismisses the reader view (set by the view, which has the environment's `dismiss`).
+    var dismissReader: (() -> Void)?
     private let highlightStore: BKHighlightStoreProtocol?
     private let positionStore: BKReadingPositionStoreProtocol?
 
@@ -32,7 +36,9 @@ final class BKComicReaderViewModel: ObservableObject {
     init(book: BKComicBook,
          bookId: String,
          highlightStore: BKHighlightStoreProtocol?,
-         positionStore: BKReadingPositionStoreProtocol?) {
+         positionStore: BKReadingPositionStoreProtocol?,
+         host: BKReaderHostOptions = BKReaderHostOptions()) {
+        self.host = host
         self.book = book
         self.bookId = bookId
         self.highlightStore = highlightStore
@@ -95,8 +101,7 @@ final class BKComicReaderViewModel: ObservableObject {
 
     func toggleBookmark() {
         if let existing = bookmarks.first(where: { $0.spineIndex == pageIndex }) {
-            bookmarks.removeAll { $0.uuid == existing.uuid }
-            Task { await highlightStore?.delete(uuid: existing.uuid) }
+            removeBookmark(uuid: existing.uuid)
             return
         }
         let page = pageIndex
@@ -105,6 +110,12 @@ final class BKComicReaderViewModel: ObservableObject {
                                    coords: Self.coords(page: page), chapterTitle: book.title)
         bookmarks.append(bookmark)
         Task { await highlightStore?.save(bookmark) }
+    }
+
+    func removeBookmark(uuid: String) {
+        guard bookmarks.contains(where: { $0.uuid == uuid }) else { return }
+        bookmarks.removeAll { $0.uuid == uuid }
+        Task { await highlightStore?.delete(uuid: uuid) }
     }
 
     // MARK: - Images

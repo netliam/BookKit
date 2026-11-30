@@ -17,19 +17,33 @@ public enum BKComicReaderViewBuilder {
     ///   - bookId: Identifies the book in the stores; defaults to `BKComicBook.identifier`.
     ///   - onClose: Called by the reader's close button instead of `dismiss()`; set it when the reader
     ///     has a window of its own (e.g. `openWindow` on Mac). `nil` dismisses it.
+    ///   - controls: The built-in floating controls to show; see `BKReaderControls`.
+    ///   - menuItems: The ⋯ menu's items, in order. Only Share, Pages and custom items apply here.
+    ///   - presentPanel: Called before the reader opens a panel; return `true` to show your own.
+    ///   - controller: Gives the app the reader's state and commands, for its own controls.
     /// - Throws: When the file isn't a readable comic archive.
     @MainActor
     public static func build(url: URL,
                              bookId: String? = nil,
                              highlightStore: BKHighlightStoreProtocol? = nil,
                              positionStore: BKReadingPositionStoreProtocol? = nil,
-                             onClose: (() -> Void)? = nil) throws -> BKComicReaderView {
+                             onClose: (() -> Void)? = nil,
+                             controls: BKReaderControls = .all,
+                             menuItems: [BKReaderMenuItem] = BKReaderMenuItem.standard,
+                             presentPanel: (@MainActor (BKReaderPanel) -> Bool)? = nil,
+                             controller: BKReaderController? = nil) throws -> BKComicReaderView {
         let book = try BKComicBook(url: url)
-        let viewModel = BKComicReaderViewModel(book: book,
-                                               bookId: bookId ?? book.identifier,
-                                               highlightStore: highlightStore,
-                                               positionStore: positionStore)
-        return BKComicReaderView(viewModel: viewModel, onClose: onClose)
+        // Made once by the view, not on every redraw of the host (see `BKComicReaderView.init`).
+        return BKComicReaderView(viewModel: {
+            let viewModel = BKComicReaderViewModel(book: book,
+                                                   bookId: bookId ?? book.identifier,
+                                                   highlightStore: highlightStore,
+                                                   positionStore: positionStore,
+                                                   host: BKReaderHostOptions(controls: controls, menuItems: menuItems,
+                                                                             presentPanel: presentPanel, onClose: onClose))
+            controller?.attach(viewModel, changes: viewModel.objectWillChange)
+            return viewModel
+        }())
     }
 }
 
@@ -39,17 +53,19 @@ public struct BKComicReaderView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @StateObject private var viewModel: BKComicReaderViewModel
 
-    private let onClose: (() -> Void)?
-
-    init(viewModel: BKComicReaderViewModel, onClose: (() -> Void)? = nil) {
-        _viewModel = StateObject(wrappedValue: viewModel)
-        self.onClose = onClose
+    /// The view model is made once, when the view first appears, and kept while the view stays in
+    /// place, however often the host's view is redrawn. Give the reader an `.id` to open another book.
+    init(viewModel: @autoclosure @escaping () -> BKComicReaderViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     /// The host's `onClose`, or dismiss (pushed or presented).
     private func close() {
-        if let onClose { onClose() } else { dismiss() }
+        viewModel.dismissReader = { dismiss() }
+        viewModel.controllerClose()
     }
+
+    private var controls: BKReaderControls { viewModel.host.controls }
 
     private var showsChrome: Bool {
         viewModel.isChromeVisible || voiceOverEnabled
@@ -65,6 +81,7 @@ public struct BKComicReaderView: View {
             .navigationBarBackButtonHidden(true)
             .statusBarHidden(!showsChrome)
             .preferredColorScheme(.dark)
+            .onAppear { viewModel.dismissReader = { dismiss() } }
             .sheet(isPresented: $viewModel.showPages) {
                 BKComicPagesView(viewModel: viewModel)
             }
@@ -77,53 +94,38 @@ public struct BKComicReaderView: View {
     private var topChrome: some View {
         HStack(spacing: 12) {
             BKChromeButton(systemImage: "xmark", accessibilityLabel: L("Close")) { close() }
+                .bkShown(controls.contains(.closeButton))
             Spacer(minLength: 0)
             Text(viewModel.book.title)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+                .bkShown(controls.contains(.status))
             Spacer(minLength: 0)
             BKChromeButton(systemImage: viewModel.isCurrentPageBookmarked ? "bookmark.fill" : "bookmark",
                            accessibilityLabel: viewModel.isCurrentPageBookmarked ? L("Remove Bookmark") : L("Add Bookmark")) {
                 viewModel.toggleBookmark()
             }
+            .bkShown(controls.contains(.bookmarkButton))
         }
         .padding(.horizontal, 16)
         .frame(height: BKReaderChrome.topInset)
-        .opacity(showsChrome ? 1 : 0)
-        .allowsHitTesting(showsChrome)
-        .accessibilityHidden(!showsChrome)
+        .bkShown(showsChrome)
         .animation(.easeInOut(duration: 0.2), value: showsChrome)
     }
 
     private var bottomChrome: some View {
         ZStack {
             BKComicPageSlider(viewModel: viewModel)
+                .bkShown(controls.contains(.progress))
             HStack {
                 Spacer()
-                Menu {
-                    Button {
-                        viewModel.showShare = true
-                    } label: {
-                        Label(L("Share…"), systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        viewModel.showPages = true
-                    } label: {
-                        Label(L("Pages"), systemImage: "square.grid.2x2")
-                    }
-                } label: {
-                    BKChromeButtonLabel(systemImage: "ellipsis")
-                }
-                .menuOrder(.fixed)
-                .tint(.primary)
-                .accessibilityLabel(L("Reader Menu"))
+                BKReaderMenu(items: viewModel.host.menuItems, shows: viewModel.shows, perform: viewModel.perform)
+                    .bkShown(controls.contains(.menuButton))
             }
         }
         .padding(.horizontal, 16)
         .frame(height: BKReaderChrome.bottomInset)
-        .opacity(showsChrome ? 1 : 0)
-        .allowsHitTesting(showsChrome)
-        .accessibilityHidden(!showsChrome)
+        .bkShown(showsChrome)
         .animation(.easeInOut(duration: 0.2), value: showsChrome)
     }
 }

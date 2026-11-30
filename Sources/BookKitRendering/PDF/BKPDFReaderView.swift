@@ -20,6 +20,10 @@ public enum BKPDFReaderViewBuilder {
     ///   - positionStore: Where the reading position is saved.
     ///   - onClose: Called by the reader's close button instead of `dismiss()`; set it when the reader
     ///     has a window of its own (e.g. `openWindow` on Mac). `nil` dismisses it.
+    ///   - controls: The built-in floating controls to show; see `BKReaderControls`.
+    ///   - menuItems: The ⋯ menu's items, in order. Settings, Line Guide and Pages don't apply here.
+    ///   - presentPanel: Called before the reader opens a panel; return `true` to show your own.
+    ///   - controller: Gives the app the reader's state and commands, for its own controls.
     /// - Returns: The reader, or `nil` when the file isn't a readable PDF (e.g. it's encrypted).
     @MainActor
     public static func build(url: URL,
@@ -27,15 +31,25 @@ public enum BKPDFReaderViewBuilder {
                              highlightStore: BKHighlightStoreProtocol? = nil,
                              positionStore: BKReadingPositionStoreProtocol? = nil,
                              menuConfiguration: BKHighlightMenuConfiguration = BKHighlightMenuConfiguration(),
-                             onClose: (() -> Void)? = nil) -> BKPDFReaderView? {
+                             onClose: (() -> Void)? = nil,
+                             controls: BKReaderControls = .all,
+                             menuItems: [BKReaderMenuItem] = BKReaderMenuItem.standard,
+                             presentPanel: (@MainActor (BKReaderPanel) -> Bool)? = nil,
+                             controller: BKReaderController? = nil) -> BKPDFReaderView? {
         guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
-        let viewModel = BKPDFReaderViewModel(document: document,
-                                             fileURL: url,
-                                             bookId: bookId ?? identifier(forPDFAt: url),
-                                             highlightStore: highlightStore,
-                                             positionStore: positionStore,
-                                             menuConfiguration: menuConfiguration)
-        return BKPDFReaderView(viewModel: viewModel, onClose: onClose)
+        // Made once by the view, not on every redraw of the host (see `BKPDFReaderView.init`).
+        return BKPDFReaderView(viewModel: {
+            let viewModel = BKPDFReaderViewModel(document: document,
+                                                 fileURL: url,
+                                                 bookId: bookId ?? identifier(forPDFAt: url),
+                                                 highlightStore: highlightStore,
+                                                 positionStore: positionStore,
+                                                 menuConfiguration: menuConfiguration,
+                                                 host: BKReaderHostOptions(controls: controls, menuItems: menuItems,
+                                                                           presentPanel: presentPanel, onClose: onClose))
+            controller?.attach(viewModel, changes: viewModel.objectWillChange)
+            return viewModel
+        }())
     }
 
     /// A stable id from the file's contents (its first 4 MB and size), for the stores.
@@ -50,17 +64,19 @@ public struct BKPDFReaderView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @StateObject private var viewModel: BKPDFReaderViewModel
 
-    private let onClose: (() -> Void)?
-
-    init(viewModel: BKPDFReaderViewModel, onClose: (() -> Void)? = nil) {
-        _viewModel = StateObject(wrappedValue: viewModel)
-        self.onClose = onClose
+    /// The view model is made once, when the view first appears, and kept while the view stays in
+    /// place, however often the host's view is redrawn. Give the reader an `.id` to open another book.
+    init(viewModel: @autoclosure @escaping () -> BKPDFReaderViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     /// The host's `onClose`, or dismiss (pushed or presented).
     private func close() {
-        if let onClose { onClose() } else { dismiss() }
+        viewModel.dismissReader = { dismiss() }
+        viewModel.controllerClose()
     }
+
+    private var controls: BKReaderControls { viewModel.host.controls }
 
     private var showsChrome: Bool {
         viewModel.isChromeVisible || voiceOverEnabled
@@ -94,6 +110,7 @@ public struct BKPDFReaderView: View {
                 BKShareSheet(items: viewModel.shareItems)
                     .presentationDetents([.medium, .large])
             }
+            .onAppear { viewModel.dismissReader = { dismiss() } }
             .task { await viewModel.load() }
     }
 
@@ -106,24 +123,24 @@ public struct BKPDFReaderView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, BKReaderChrome.buttonSize + 28)
-                .opacity(showsChrome ? 0 : 1)
-                .accessibilityHidden(showsChrome)
+                .bkShown(controls.contains(.readingInfo) && !showsChrome)
             HStack(spacing: 12) {
                 BKChromeButton(systemImage: "xmark", accessibilityLabel: L("Close")) { close() }
+                    .bkShown(controls.contains(.closeButton))
                 Spacer(minLength: 0)
                 Text(viewModel.title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    .bkShown(controls.contains(.status))
                 Spacer(minLength: 0)
                 BKChromeButton(systemImage: viewModel.isCurrentPageBookmarked ? "bookmark.fill" : "bookmark",
                                accessibilityLabel: viewModel.isCurrentPageBookmarked ? L("Remove Bookmark") : L("Add Bookmark")) {
                     viewModel.toggleBookmark()
                 }
+                .bkShown(controls.contains(.bookmarkButton))
             }
             .padding(.horizontal, 16)
-            .opacity(showsChrome ? 1 : 0)
-            .allowsHitTesting(showsChrome)
-            .accessibilityHidden(!showsChrome)
+            .bkShown(showsChrome)
         }
         .animation(.easeInOut(duration: 0.2), value: showsChrome)
         .frame(height: BKReaderChrome.topInset)
@@ -134,47 +151,21 @@ public struct BKPDFReaderView: View {
             Text(viewModel.pageText)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .opacity(showsChrome ? 0 : 1)
-                .accessibilityHidden(showsChrome)
+                .bkShown(controls.contains(.readingInfo) && !showsChrome)
             ZStack {
                 BKPDFPageSlider(viewModel: viewModel)
+                    .bkShown(controls.contains(.progress))
                 HStack {
                     Spacer()
-                    menu
+                    BKReaderMenu(items: viewModel.host.menuItems, shows: viewModel.shows, perform: viewModel.perform)
+                        .bkShown(controls.contains(.menuButton))
                 }
             }
             .padding(.horizontal, 16)
-            .opacity(showsChrome ? 1 : 0)
-            .allowsHitTesting(showsChrome)
-            .accessibilityHidden(!showsChrome)
+            .bkShown(showsChrome)
         }
         .animation(.easeInOut(duration: 0.2), value: showsChrome)
         .frame(height: BKReaderChrome.bottomInset)
-    }
-
-    private var menu: some View {
-        Menu {
-            Button {
-                viewModel.showShare = true
-            } label: {
-                Label(L("Share…"), systemImage: "square.and.arrow.up")
-            }
-            Button {
-                viewModel.showContents = true
-            } label: {
-                Label(L("Contents"), systemImage: "list.bullet.rectangle.portrait")
-            }
-            Button {
-                viewModel.showSearch = true
-            } label: {
-                Label(L("Search Book"), systemImage: "magnifyingglass")
-            }
-        } label: {
-            BKChromeButtonLabel(systemImage: "ellipsis")
-        }
-        .menuOrder(.fixed)
-        .tint(.primary)
-        .accessibilityLabel(L("Reader Menu"))
     }
 }
 

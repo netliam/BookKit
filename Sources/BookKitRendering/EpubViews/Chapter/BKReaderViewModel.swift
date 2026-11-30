@@ -79,6 +79,8 @@ final class BKReaderViewModel: ObservableObject {
     private var selectionChangeIsJump = false
     /// Paged (horizontal) reader, set when it is created.
     weak var pagedNavigator: BKPagedReaderNavigating?
+    /// Dismisses the reader view (set by the view, which has the environment's `dismiss`).
+    var dismissReader: (() -> Void)?
     /// Created lazily so books that are never searched don't pay for text extraction. Kept for the
     /// reader's lifetime so the query and results survive closing the search sheet.
     private(set) lazy var searchViewModel: BKSearchViewModel = {
@@ -97,7 +99,7 @@ final class BKReaderViewModel: ObservableObject {
         return searchViewModel
     }()
     /// The search view model once it exists, so page updates don't create it.
-    private weak var createdSearchViewModel: BKSearchViewModel?
+    private(set) weak var createdSearchViewModel: BKSearchViewModel?
     /// Exact pages of the last search's matches (see `BKBookPaginator.locateSearch`).
     private var searchPages: [BKBookPaginator.SearchPlace: Int] = [:]
     /// Last reported reading position, used to resume when the reader is rebuilt.
@@ -172,6 +174,7 @@ final class BKReaderViewModel: ObservableObject {
                 self.lastCompleteBookPageCounts = self.paginator.pageCounts
             }
         }
+        configuration.controller?.attach(self, changes: objectWillChange)
     }
 
     var bookId: String {
@@ -510,8 +513,7 @@ final class BKReaderViewModel: ObservableObject {
             navigateToPreviousChapter()
 
         case let .showNote(highlight):
-            pendingNoteHighlight = highlight
-            showNote = true
+            showNote(highlight: highlight)
 
         case let .searchBook(query):
             searchBook(for: query)
@@ -965,15 +967,12 @@ extension BKReaderViewModel: BKChapterReaderContextProtocol {
     }
 
     func showNote(highlight: BKHighlight) {
-        pendingNoteHighlight = highlight
-        showNote = true
+        present(.note(highlight))
     }
 
     /// Opens the search sheet already searching for `query`.
     func searchBook(for query: String) {
-        searchViewModel.query = query
-        searchViewModel.queryDidChange()
-        showSearch = true
+        present(.search(query))
     }
 
     func save(highlight: BKHighlight) async {
@@ -990,6 +989,8 @@ extension BKReaderViewModel: BKChapterReaderContextProtocol {
 
     func deleteHighlight(uuid: String) async {
         await delegate?.deleteHighlight(uuid: uuid, book: book)
+        NotificationCenter.default.post(name: .bkHighlightDidDelete, object: self,
+                                        userInfo: [BKHighlight.notificationKey: uuid])
         allMarks.removeAll { $0.uuid == uuid }
         recentMarkPages[uuid] = nil
         if bookmarks.contains(where: { $0.uuid == uuid }) {

@@ -15,10 +15,12 @@ public struct BKReaderView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @ObservedObject var viewModel: BKReaderViewModel
+    @StateObject var viewModel: BKReaderViewModel
 
-    init(viewModel: BKReaderViewModel) {
-        self.viewModel = viewModel
+    /// The view model is made once, when the view first appears, and kept while the view stays in
+    /// place, however often the host's view is redrawn. Give the reader an `.id` to open another book.
+    init(viewModel: @autoclosure @escaping () -> BKReaderViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     /// The full controls show when toggled on, and always with VoiceOver (it can't tap to reveal them).
@@ -75,6 +77,7 @@ public struct BKReaderView: View {
             }
         }
         .onAppear {
+            viewModel.dismissReader = { dismiss() }
             viewModel.systemIsDark = colorScheme == .dark
             viewModel.readerDidAppear()
         }
@@ -139,18 +142,15 @@ public struct BKReaderView: View {
 extension BKReaderView {
     /// Closes the reader: the host's `onClose` (its own window), or dismiss (pushed or presented).
     func close() {
-        if let onClose = viewModel.configuration.onClose {
-            onClose()
-        } else {
-            dismiss()
-        }
+        viewModel.dismissReader = { dismiss() }
+        viewModel.controllerClose()
     }
 
     /// ⌘F searches and Esc closes. Page turning keys are on the pager (`BKPagedReaderController`).
     var keyboardShortcuts: some View {
         ZStack {
             if viewModel.configuration.showsSearch {
-                Button("") { viewModel.showSearch = true }
+                Button("") { viewModel.present(.search("")) }
                     .keyboardShortcut("f", modifiers: .command)
             }
             Button("") { close() }

@@ -61,8 +61,10 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
         }
         if let page = page(for: point, nearest: false),
            let highlight = viewModel.highlight(at: convert(point, to: page), on: page) {
-            tappedHighlight = highlight
-            highlightMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+            bkPresent(.highlightMenu(highlight), hook: viewModel.host.presentPanel) {
+                tappedHighlight = highlight
+                highlightMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+            }
             return
         }
         let x = point.x / max(bounds.width, 1)

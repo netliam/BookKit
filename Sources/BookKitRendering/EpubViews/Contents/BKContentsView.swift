@@ -9,14 +9,15 @@ import SwiftUI
 import BookKitCore
 
 /// One table-of-contents entry, flattened with its nesting depth.
-struct BKContentsEntry: Identifiable, Hashable {
-    let id: Int
-    let label: String
-    let depth: Int
-    /// Spine index the entry points into, when it resolves to a chapter of the book.
-    let spineIndex: Int?
+public struct BKContentsEntry: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let label: String
+    /// Nesting level, 0 at the top.
+    public let depth: Int
+    /// Spine index (EPUB) or page index (PDF) the entry points into, when it resolves.
+    public let spineIndex: Int?
     /// The `#fragment` part of the entry's href, if any.
-    let fragment: String?
+    public let fragment: String?
 
     /// Flattens the TOC tree in reading order.
     static func entries(for book: BKEpubBook) -> [BKContentsEntry] {

@@ -49,6 +49,17 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
                                                selector: #selector(highlightDidChange(_:)),
                                                name: .bkHighlightDidChange,
                                                object: nil)
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(highlightDidDelete(_:)),
+                                               name: .bkHighlightDidDelete,
+                                               object: nil)
+    }
+
+    @objc private func highlightDidDelete(_ notification: Notification) {
+        guard let uuid = notification.userInfo?[BKHighlight.notificationKey] as? String else { return }
+        Task { @MainActor [weak self] in
+            await self?.removeHighlight(uuid: uuid)
+        }
     }
 
     @objc private func highlightDidChange(_ notification: Notification) {
@@ -101,7 +112,9 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
             guard let self else { return }
             let highlights = await self.viewModel.loadHighlights()
             guard let highlight = highlights.first(where: { $0.uuid == uuid }) else { return }
-            self.showHighlightMenu(for: highlight, at: rect)
+            bkPresent(.highlightMenu(highlight), hook: self.viewModel.configuration.presentPanel) {
+                self.showHighlightMenu(for: highlight, at: rect)
+            }
         }
     }
 

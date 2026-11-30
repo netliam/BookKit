@@ -15,17 +15,16 @@ public final class BKReaderViewBuilder {
                              initialCoords: String? = nil,
                              delegate: BKReaderCoordsProtocol?,
                              configuration: BKReaderConfiguration = BKReaderConfiguration()) -> BKReaderView {
-        let viewModel = BKReaderViewModel(
+        BKFonts.registerAllFontsIfNeeded()
+        // Made once by the view, not on every redraw of the host (see `BKReaderView.init`).
+        return BKReaderView(viewModel: BKReaderViewModel(
             book: book,
             spineIndex: spineIndex,
             initialCoords: initialCoords,
             userPreferencesProtocol: configuration.defaults,
             delegate: delegate,
             configuration: configuration
-        )
-        BKFonts.registerAllFontsIfNeeded()
-        let view = BKReaderView(viewModel: viewModel)
-        return view
+        ))
     }
 }
 

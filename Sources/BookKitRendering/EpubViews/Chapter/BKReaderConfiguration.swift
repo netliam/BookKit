@@ -38,6 +38,18 @@ public struct BKReaderConfiguration {
     /// The styles, colors and actions of the selection and highlight menus.
     public var highlightMenu = BKHighlightMenuConfiguration()
 
+    /// The built-in floating controls to show. Leave some out to hide them or replace them with
+    /// your own, built on `controller`.
+    public var controls: BKReaderControls = .all
+    /// The ⋯ menu's items, in order.
+    public var menuItems: [BKReaderMenuItem] = BKReaderMenuItem.standard
+    /// Called before the reader opens a panel (contents, search, settings, the note editor, a
+    /// highlight's menu, a footnote…). Return `true` when the app shows its own; `false` shows the
+    /// built-in one.
+    public var presentPanel: (@MainActor (BKReaderPanel) -> Bool)?
+    /// Gives the app the reader's state and commands, for its own controls and panels.
+    public var controller: BKReaderController?
+
     public init() {}
 }
 

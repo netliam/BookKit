@@ -53,7 +53,7 @@ Handoff notes for continuing this work in Claude Code. They cover everything don
 | `256652e` | UI strings localized from the package's `Localizable.xcstrings`. |
 | `7a011a0` | EPUB CFI conversion (`BKCFIConverter`, `coordsToCFI`/`cfiToCoords`). |
 | `f33bfbd` | README points at the fork; release `0.1.0`. |
-| (this commit) | Handoff #12, #14, #15: CFI spine step from the OPF; highlight styles and colors as data with a configurable menu; whole-book progress for the delegate. Release `0.2.0`. |
+| `ff23916` | Handoff #12, #14, #15: CFI spine step from the OPF; highlight styles and colors as data with a configurable menu; whole-book progress for the delegate. Release `0.2.0`. |
 
 In total, against `main`: 74 files changed, about 8.4k insertions. The last eight commits account for 38 files and about 2.2k of them.
 
@@ -140,9 +140,35 @@ In total, against `main`: 74 files changed, about 8.4k insertions. The last eigh
 - **CFI spine step:** `BKOPFParser` records `<spine>`'s position among `<package>`'s children
   (`BKOPFPackage.spineStep`, `BKEpubBook.spineStep`); `BKCFIConverter` uses it instead of `/6`.
 
+## Your own controls (`BKReaderController`)
+
+- **Options**, the same for the three readers (EPUB on `BKReaderConfiguration`; PDF and comics as builder arguments,
+  kept internally in `BKReaderHostOptions`): `controls` (`BKReaderControls`), `menuItems` (`BKReaderMenuItem`),
+  `presentPanel` and `controller`.
+- **Controls:** each part of the chrome is wrapped in `.bkShown(_:)`, which hides it but keeps its place (so the
+  others don't move). Taps still toggle `isChromeVisible` with every control off.
+- **Menu:** `BKReaderMenu` (in `BKReaderView+Views.swift`) builds the ⋯ menu for all three readers from the items;
+  adjacent Line Guide and Share become a `ControlGroup`, as before. Each view model's `shows(_:)` drops items it
+  can't do and `perform(_:)` runs them.
+- **Panels:** every place that opened a sheet now calls `present(_:)`, which asks `presentPanel` and else calls
+  `showBuiltIn(_:)` (also what `controller.show(_:)` calls). The highlight menu, footnote and image viewer are shown
+  by the page, so they ask the hook in `BKWebView` (and `BKPDFView` for PDF highlights).
+- **Controller:** `BKReaderController` holds the reader weakly through `BKReaderControllerSource`, which each view
+  model implements (`*+Controller.swift`), and forwards its `objectWillChange`. Settings go through a
+  `BKReaderSettingsViewModel` made fresh on each access: one kept around goes stale, because its `Binding`s
+  aren't live outside a view.
+- **Deleting a highlight** from the controller posts `.bkHighlightDidDelete`; pages showing it take it off.
+- **Reader views own their model:** `BKReaderView`, `BKPDFReaderView` and `BKComicReaderView` take an autoclosure
+  and keep the model in a `@StateObject`. Before, `BKReaderView` used `@ObservedObject`, so a host view that redraws
+  (one observing the controller, for one) made a new reader each time.
+- **Made public** for custom settings and contents UIs: `BKContentsEntry`, `BKReaderTheme`, `BKPageTransition`,
+  `BKLineSpacing`, `BKPageMargins`, `BKTextLayout` and `BKLineFocusStyle` (their names and cases; drawing details
+  stay internal).
+- **Not exposed:** custom theme colors (Customize) and the comic page grid's thumbnails.
+
 ## Testing
 
-- Uses Swift Testing (141 tests). WebKit-backed suites are nested under `WebKitBackedTests` (in `BKSearchHighlightJSTests.swift`), which runs serially.
+- Uses Swift Testing (183 tests). WebKit-backed suites are nested under `WebKitBackedTests` (in `BKSearchHighlightJSTests.swift`), which runs serially.
 - Run via `xcodebuild`, because Xcode's in-memory file list can be stale for new files:
 
   ```sh

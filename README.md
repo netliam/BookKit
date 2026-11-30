@@ -261,6 +261,59 @@ Use the same `bookId` with `BKStoreReaderDelegate(store:bookId:)`. For rotation 
 `BKReaderOrientationLock.supportedOrientations(for: window)` from your app delegate's
 `application(_:supportedInterfaceOrientationsFor:)`.
 
+### Your own controls and panels
+
+By default the reader looks and works like Apple Books. An app can turn off any part of it, and build its own
+in its place with `BKReaderController`. All three readers (EPUB, PDF, comics) take the same options: on
+`BKReaderConfiguration` for EPUB, and as `controls:`, `menuItems:`, `presentPanel:` and `controller:` arguments
+of the PDF and comic builders.
+
+- **`controls`** picks the built-in floating controls: `.closeButton`, `.bookmarkButton`, `.status`, `.progress`,
+  `.menuButton` and `.readingInfo` (the dim title and page number while reading). `.all` by default.
+- **`menuItems`** sets the ⋯ menu, in order: `.lineGuide`, `.share`, `.contents`, `.search`, `.settings`, `.pages`,
+  and `.custom(title:systemImage:action:)`. Items a reader can't show are skipped.
+- **`presentPanel`** is asked before the reader opens a panel: contents, search, settings, share, the page grid,
+  the note editor, a tapped highlight's menu, a footnote or a picture. Return `true` to show your own.
+- **`controller`** gives your views the reader's state and commands, and publishes its changes.
+
+```swift
+@StateObject private var reader = BKReaderController()
+
+var body: some View {
+    BKReaderViewBuilder.build(book, spineIndex: 0, delegate: delegate, configuration: {
+        var configuration = BKReaderConfiguration()
+        configuration.controls = [.readingInfo]          // everything else is ours
+        configuration.controller = reader
+        configuration.presentPanel = { panel in
+            if case .contents = panel { showMyContents = true; return true }
+            return false                                  // the rest stay built in
+        }
+        return configuration
+    }())
+    .overlay(alignment: .bottom) {
+        if reader.isChromeVisible {
+            MyToolbar(title: reader.chapterTitle, progress: reader.progressText,
+                      onBack: reader.previousPage, onNext: reader.nextPage, onClose: reader.close)
+        }
+    }
+}
+```
+
+The controller has:
+- **State:** `title`, `chapterTitle`, `page`/`pageCount`, `chapterPage`/`chapterPageCount`, `progress`,
+  `progressText`, `isCurrentPageBookmarked`, `backTitle`, `contents` and `isChromeVisible`, which taps toggle
+  whether or not the built-in controls are on.
+- **Commands:** `close()`, `nextPage()`, `previousPage()`, `go(toPage:)`, `go(toProgress:)`, `go(to:)` (a
+  contents entry, mark or search result), `goBack()`, `toggleBookmark()` and `show(_:)`, which opens a built-in
+  panel even when `presentPanel` replaces it.
+- **Marks and search:** `marks()`, `save(_:)`, `delete(_:)`, `search(_:)`, `searchResults` and `isSearching`.
+- **Settings (EPUB):** `textSize`, `theme`, `followsSystemAppearance`, `isScrolling`, `pageTransition`, `font`
+  (from `fonts`), `lineGuide`, `lineGuideStyle`, `textLayout` and `rotationLock`. They're saved like the built-in
+  sheet's.
+
+The reader view makes its view model once and keeps it while the view stays in place, so building it inside a view
+that redraws (as above) is fine. Give it an `.id` to open a different book in the same place.
+
 ## 🔁 EPUB CFI
 
 Positions and highlights are stored as the reader's own `coords`. To sync with CFI-based readers (epub.js and others),

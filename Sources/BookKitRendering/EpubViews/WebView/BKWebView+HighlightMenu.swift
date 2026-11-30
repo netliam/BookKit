@@ -12,6 +12,9 @@ extension Notification.Name {
     /// Posted when a highlight is saved, so pages showing it redraw its color and note marker.
     /// `userInfo[BKHighlight.notificationKey]` is the saved `BKHighlight`.
     static let bkHighlightDidChange = Notification.Name("BKHighlightDidChange")
+    /// Posted when a highlight is deleted, so pages showing it take it off.
+    /// `userInfo[BKHighlight.notificationKey]` is its uuid.
+    static let bkHighlightDidDelete = Notification.Name("BKHighlightDidDelete")
 }
 
 extension BKHighlight {

@@ -1,0 +1,95 @@
+//
+//  BKPDFReaderViewModel+Controller.swift
+//  BookKit
+//
+//  Created by Liam Smith-Gales on 30/11/26.
+//
+
+import SwiftUI
+import Combine
+import BookKitCore
+
+extension BKPDFReaderViewModel {
+
+    /// Opens a panel: the app's (`presentPanel`), else the built-in one.
+    func present(_ panel: BKReaderPanel) {
+        bkPresent(panel, hook: host.presentPanel) { showBuiltIn(panel) }
+    }
+
+    func perform(_ item: BKReaderMenuItem) {
+        switch item {
+        case .share: present(.share)
+        case .contents: present(.contents)
+        case .search: present(.search(""))
+        case .custom(_, _, let action): action()
+        case .lineGuide, .settings, .pages: break
+        }
+    }
+
+    func shows(_ item: BKReaderMenuItem) -> Bool {
+        switch item {
+        case .lineGuide, .settings, .pages: false
+        default: true
+        }
+    }
+}
+
+extension BKPDFReaderViewModel: BKReaderControllerSource {
+
+    var controllerTitle: String { title }
+    var controllerChapterTitle: String? { contentsEntries.isEmpty ? nil : sectionTitle(forPage: pageIndex) }
+    var controllerPage: (page: Int, total: Int)? { (pageIndex + 1, pageCount) }
+    var controllerProgress: Double { pageCount > 0 ? Double(pageIndex + 1) / Double(pageCount) : 0 }
+    var controllerProgressText: String { pageText }
+
+    func controllerClose() {
+        if let onClose = host.onClose { onClose() } else { dismissReader?() }
+    }
+
+    func turnPage(forward: Bool) { go(toPage: pageIndex + (forward ? 1 : -1)) }
+
+    func go(toFraction fraction: Double) {
+        go(toPage: Int((fraction * Double(max(pageCount - 1, 0))).rounded()))
+    }
+
+    func showBuiltIn(_ panel: BKReaderPanel) {
+        switch panel {
+        case .contents: showContents = true
+        case .share: showShare = true
+        case .search(let query):
+            if !query.isEmpty { search(query) }
+            showSearch = true
+        case .settings, .pages, .note, .highlightMenu, .footnote, .image: break
+        }
+    }
+
+    func controllerMarks() async -> [BKHighlight] { marks }
+
+    func controllerSave(_ highlight: BKHighlight) async {
+        guard marks.contains(where: { $0.uuid == highlight.uuid }) else { return }
+        recolor(highlight, style: highlight.annotationStyle, color: highlight.color)
+    }
+
+    func controllerDelete(_ highlight: BKHighlight) async { delete(highlight) }
+
+    func controllerSearch(_ query: String) -> ObservableObjectPublisher? {
+        search(query)
+        return nil
+    }
+
+    var controllerSearchResults: [BKReaderSearchResult] {
+        searchResults.map { result in
+            BKReaderSearchResult(id: "\(result.id)", text: result.snippet, match: searchQuery,
+                                 chapterTitle: contentsEntries.isEmpty ? nil : sectionTitle(forPage: result.pageIndex),
+                                 page: result.pageIndex + 1, location: .pdf(result.id))
+        }
+    }
+
+    var controllerIsSearching: Bool { isSearching }
+
+    func go(to result: BKReaderSearchResult) {
+        guard case let .pdf(id) = result.location,
+              let match = searchResults.first(where: { $0.id == id }) else { return }
+        select(match)
+    }
+}

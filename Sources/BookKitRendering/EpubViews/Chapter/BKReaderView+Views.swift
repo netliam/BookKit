@@ -11,6 +11,8 @@ import SwiftUI
 
 extension BKReaderView {
 
+    private var controls: BKReaderControls { viewModel.configuration.controls }
+
     /// Full controls when shown; otherwise just the chapter title, like Books while reading.
     var topChrome: some View {
         ZStack {
@@ -19,12 +21,9 @@ extension BKReaderView {
                 .foregroundStyle(viewModel.textColor.opacity(0.6))
                 .lineLimit(1)
                 .padding(.horizontal, BKReaderChrome.buttonSize + 28)
-                .opacity(showsChrome || !viewModel.hasPagePosition ? 0 : 1)
-                .accessibilityHidden(showsChrome)
+                .bkShown(controls.contains(.readingInfo) && !showsChrome && viewModel.hasPagePosition)
             topControls
-                .opacity(showsChrome ? 1 : 0)
-                .allowsHitTesting(showsChrome)
-                .accessibilityHidden(!showsChrome)
+                .bkShown(showsChrome)
         }
         .animation(.easeInOut(duration: 0.2), value: showsChrome)
         .frame(height: BKReaderChrome.topInset)
@@ -36,12 +35,9 @@ extension BKReaderView {
             Text(viewModel.readingPageText)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(viewModel.textColor.opacity(0.6))
-                .opacity(showsChrome ? 0 : 1)
-                .accessibilityHidden(showsChrome)
+                .bkShown(controls.contains(.readingInfo) && !showsChrome)
             bottomControls
-                .opacity(showsChrome ? 1 : 0)
-                .allowsHitTesting(showsChrome)
-                .accessibilityHidden(!showsChrome)
+                .bkShown(showsChrome)
         }
         .animation(.easeInOut(duration: 0.2), value: showsChrome)
         .frame(height: BKReaderChrome.bottomInset)
@@ -53,17 +49,19 @@ extension BKReaderView {
             BKChromeButton(systemImage: "xmark", accessibilityLabel: L("Close")) {
                 close()
             }
+            .bkShown(controls.contains(.closeButton))
             Spacer(minLength: 0)
             Text(viewModel.topStatusText)
-                .opacity(viewModel.hasPagePosition || viewModel.transientStatus != nil ? 1 : 0)
                 .font(.subheadline)
                 .foregroundStyle(viewModel.textColor.opacity(0.6))
                 .lineLimit(1)
+                .bkShown(controls.contains(.status) && (viewModel.hasPagePosition || viewModel.transientStatus != nil))
             Spacer(minLength: 0)
             BKChromeButton(systemImage: viewModel.isCurrentPageBookmarked ? "bookmark.fill" : "bookmark",
                            accessibilityLabel: viewModel.isCurrentPageBookmarked ? L("Remove Bookmark") : L("Add Bookmark")) {
                 viewModel.toggleBookmark()
             }
+            .bkShown(controls.contains(.bookmarkButton))
         }
         .padding(.horizontal, 16)
     }
@@ -72,57 +70,18 @@ extension BKReaderView {
     private var bottomControls: some View {
         ZStack {
             BKProgressScrubber(viewModel: viewModel)
-                .opacity(viewModel.hasPagePosition ? 1 : 0)
+                .bkShown(controls.contains(.progress) && viewModel.hasPagePosition)
                 .animation(.easeInOut(duration: 0.2), value: viewModel.hasPagePosition)
 
             HStack {
                 Spacer()
-                readerMenu
+                BKReaderMenu(items: viewModel.configuration.menuItems,
+                             shows: viewModel.shows,
+                             perform: viewModel.perform)
+                    .bkShown(controls.contains(.menuButton))
             }
         }
         .padding(.horizontal, 16)
-    }
-
-    private var readerMenu: some View {
-        Menu {
-            ControlGroup {
-                if viewModel.configuration.showsLineGuide {
-                    Button {
-                        viewModel.toggleLineFocus()
-                    } label: {
-                        Label(L("Line Guide"), systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
-                }
-                Button {
-                    Task { await viewModel.share() }
-                } label: {
-                    Label(L("Share…"), systemImage: "square.and.arrow.up")
-                }
-            }
-            Button {
-                viewModel.showContents = true
-            } label: {
-                Label(L("Contents"), systemImage: "list.bullet.rectangle.portrait")
-            }
-            if viewModel.configuration.showsSearch {
-                Button {
-                    viewModel.showSearch = true
-                } label: {
-                    Label(L("Search Book"), systemImage: "magnifyingglass")
-                }
-            }
-            Button {
-                viewModel.showSettings = true
-            } label: {
-                Label(L("Themes & Settings"), systemImage: "textformat.size")
-            }
-        } label: {
-            BKChromeButtonLabel(systemImage: "ellipsis")
-        }
-        .menuOrder(.fixed)
-        // Menus tint their label with the accent color; match the other floating buttons.
-        .tint(.primary)
-        .accessibilityLabel(L("Reader Menu"))
     }
 }
 
@@ -186,6 +145,102 @@ extension BKReaderView {
 }
 
 // MARK: - Controls
+
+extension View {
+    /// Shows the view, or keeps its place in the layout while hiding it from sight, taps and VoiceOver.
+    func bkShown(_ shown: Bool) -> some View {
+        opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
+    }
+}
+
+/// The ⋯ menu: its items in order, with Line Guide and Share side by side when next to each other,
+/// like Books. Shared by the EPUB, PDF and comic readers.
+struct BKReaderMenu: View {
+    let items: [BKReaderMenuItem]
+    let shows: (BKReaderMenuItem) -> Bool
+    let perform: (BKReaderMenuItem) -> Void
+
+    /// Runs of side-by-side items, and single items.
+    private var groups: [[Int]] {
+        var groups: [[Int]] = []
+        for index in items.indices where shows(items[index]) {
+            if items[index].isCompact, let last = groups.last?.last, items[last].isCompact, last == index - 1 {
+                groups[groups.count - 1].append(index)
+            } else {
+                groups.append([index])
+            }
+        }
+        return groups
+    }
+
+    var body: some View {
+        Menu {
+            ForEach(groups, id: \.self) { group in
+                if group.count > 1 {
+                    ControlGroup {
+                        ForEach(group, id: \.self) { button(items[$0]) }
+                    }
+                } else {
+                    button(items[group[0]])
+                }
+            }
+        } label: {
+            BKChromeButtonLabel(systemImage: "ellipsis")
+        }
+        .menuOrder(.fixed)
+        // Menus tint their label with the accent color; match the other floating buttons.
+        .tint(.primary)
+        .accessibilityLabel(L("Reader Menu"))
+    }
+
+    private func button(_ item: BKReaderMenuItem) -> some View {
+        Button {
+            perform(item)
+        } label: {
+            if let image = item.systemImage {
+                Label(item.title, systemImage: image)
+            } else {
+                Text(item.title)
+            }
+        }
+    }
+}
+
+extension BKReaderMenuItem {
+    /// Line Guide and Share sit side by side at the top of the menu.
+    var isCompact: Bool {
+        switch self {
+        case .lineGuide, .share: true
+        default: false
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .lineGuide: L("Line Guide")
+        case .share: L("Share…")
+        case .contents: L("Contents")
+        case .search: L("Search Book")
+        case .settings: L("Themes & Settings")
+        case .pages: L("Pages")
+        case .custom(let title, _, _): title
+        }
+    }
+
+    var systemImage: String? {
+        switch self {
+        case .lineGuide: "text.line.first.and.arrowtriangle.forward"
+        case .share: "square.and.arrow.up"
+        case .contents: "list.bullet.rectangle.portrait"
+        case .search: "magnifyingglass"
+        case .settings: "textformat.size"
+        case .pages: "square.grid.2x2"
+        case .custom(_, let image, _): image
+        }
+    }
+}
 
 /// Round floating button: Liquid Glass on iOS 26 and later, a material circle before.
 struct BKChromeButton: View {
