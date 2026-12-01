@@ -80,15 +80,21 @@ final class BKBookPaginator {
     }
 
     func paginate(layout: Layout, appearance: BKReaderAppearance) {
-        guard layout != self.layout, layout.pageSize.width > 0, layout.pageSize.height > 0 else { return }
-        task?.cancel()
-        self.layout = layout
-        self.appearance = appearance
-        pageCounts = [:]
-        columnCounts = [:]
-        locatedPages = [:]
-        searchPages = [:]
-        onChange?()
+        guard layout.pageSize.width > 0, layout.pageSize.height > 0 else { return }
+        if layout == self.layout {
+            // Same layout: resume a count `cancel()` stopped (the reader went away and came back).
+            guard task == nil, !isComplete else { return }
+            self.appearance = appearance
+        } else {
+            task?.cancel()
+            self.layout = layout
+            self.appearance = appearance
+            pageCounts = [:]
+            columnCounts = [:]
+            locatedPages = [:]
+            searchPages = [:]
+            onChange?()
+        }
         task = Task { [weak self] in
             await self?.run(layout: layout, appearance: appearance)
         }
@@ -163,7 +169,7 @@ final class BKBookPaginator {
         let loader = BKPageLoader()
         webView.navigationDelegate = loader
 
-        for spineIndex in book.spine.indices {
+        for spineIndex in book.spine.indices where pageCounts[spineIndex] == nil {
             guard !Task.isCancelled else { return }
             guard let chapterURL = book.chapterURL(forSpineIndex: spineIndex) else {
                 record(1, for: spineIndex)

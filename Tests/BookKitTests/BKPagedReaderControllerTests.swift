@@ -283,6 +283,19 @@ struct BKPagedReaderControllerTests {
         #expect(paginator.locatedPages[.init(spineIndex: 0, locator: .coords(coords))] == deepPage.pageIndex)
     }
 
+    /// Handoff #19: a reader that disappears cancels the count; showing it again with the same layout
+    /// must finish the count rather than leave it stopped for good.
+    @Test func countResumesAfterCancel() async throws {
+        let book = try makeBook()
+        let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+        let layout = BKBookPaginator.Layout(pageSize: CGSize(width: 342, height: 700), isVertical: false, styleId: "test")
+        paginator.paginate(layout: layout, appearance: Self.appearance)
+        paginator.cancel()
+        paginator.paginate(layout: layout, appearance: Self.appearance)
+        try await waitUntil(timeout: 20) { paginator.isComplete }
+        #expect(paginator.pageCounts.count == book.spine.count)
+    }
+
     /// Search results list exact pages: the paginator finds each match where the reader opens it.
     @Test func searchMatchesAreLocatedOnThePagesTheReaderOpens() async throws {
         let book = try makeBook()
