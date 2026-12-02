@@ -296,6 +296,45 @@ struct BKPagedReaderControllerTests {
         #expect(paginator.pageCounts.count == book.spine.count)
     }
 
+    /// Handoff #20: a finished count is saved, so the same layout opens with its page numbers.
+    @Test func savedCountsOpenAtOnce() async throws {
+        let book = try makeBook()
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/counts.json")
+        defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
+        let layout = BKBookPaginator.Layout(pageSize: CGSize(width: 342, height: 700), isVertical: false, styleId: "test")
+        func paginator(locators: [BKBookPaginator.Locator]) -> BKBookPaginator {
+            let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+            paginator.cacheURL = cacheURL
+            paginator.locators = { $0 == 0 ? locators : [] }
+            return paginator
+        }
+
+        let first = paginator(locators: [.fragment("deep")])
+        first.paginate(layout: layout, appearance: Self.appearance)
+        try await waitUntil(timeout: 20) { first.isComplete }
+
+        // Reopened: counted before any chapter is laid out.
+        let again = paginator(locators: [.fragment("deep")])
+        again.paginate(layout: layout, appearance: Self.appearance)
+        #expect(again.isComplete)
+        #expect(again.pageCounts == first.pageCounts && again.columnCounts == first.columnCounts)
+        #expect(again.locatedPages == first.locatedPages && !again.locatedPages.isEmpty)
+
+        // Another layout isn't saved yet.
+        let other = paginator(locators: [.fragment("deep")])
+        other.paginate(layout: .init(pageSize: CGSize(width: 500, height: 700), isVertical: false, styleId: "test"),
+                       appearance: Self.appearance)
+        #expect(!other.isComplete)
+        other.cancel()
+
+        // A new mark in chapter 0: only that chapter is laid out again.
+        let marked = paginator(locators: [.fragment("deep"), .coords("1|0")])
+        marked.paginate(layout: layout, appearance: Self.appearance)
+        #expect(marked.pageCounts[0] == nil && marked.pageCounts.count == book.spine.count - 1)
+        try await waitUntil(timeout: 20) { marked.isComplete }
+        #expect(marked.pageCounts == first.pageCounts)
+    }
+
     /// Search results list exact pages: the paginator finds each match where the reader opens it.
     @Test func searchMatchesAreLocatedOnThePagesTheReaderOpens() async throws {
         let book = try makeBook()

@@ -18,7 +18,7 @@ import BookKitCore
 final class BKBookPaginator {
 
     /// Everything that affects how many pages a chapter has.
-    struct Layout: Equatable {
+    struct Layout: Equatable, Codable {
         let pageSize: CGSize
         let isVertical: Bool
         /// Font, text size and theme (weight).
@@ -26,14 +26,14 @@ final class BKBookPaginator {
     }
 
     /// A place in a chapter whose page should be found while the chapter is laid out.
-    enum Locator: Hashable {
+    enum Locator: Hashable, Codable {
         /// An element id, from a table-of-contents link (`chapter.xhtml#id`).
         case fragment(String)
         /// A saved position (bookmark, highlight or note).
         case coords(String)
     }
 
-    struct LocatedPlace: Hashable {
+    struct LocatedPlace: Hashable, Codable {
         let spineIndex: Int
         let locator: Locator
     }
@@ -57,12 +57,17 @@ final class BKBookPaginator {
     var locators: ((Int) -> [Locator])?
     /// Called after each chapter is counted.
     var onChange: (() -> Void)?
+    /// File where finished counts are saved, so the same layout opens with its page numbers.
+    /// `nil` counts every time.
+    var cacheURL: URL?
 
     private let book: BKEpubBook
     private let userPreferences: BKUserPreferencesProtocol
     private var layout: Layout?
     private var appearance: BKReaderAppearance?
     private var task: Task<Void, Never>?
+    /// Every place `locators` asked for under the current layout, found or not.
+    private var askedPlaces: Set<LocatedPlace> = []
     private var searchTask: Task<Void, Never>?
     /// The matches `locateSearch` was last asked for, located again after a relayout.
     private var lastSearch: [SearchPlace] = []
@@ -87,13 +92,20 @@ final class BKBookPaginator {
             self.appearance = appearance
         } else {
             task?.cancel()
+            task = nil
             self.layout = layout
             self.appearance = appearance
             pageCounts = [:]
             columnCounts = [:]
             locatedPages = [:]
+            askedPlaces = []
             searchPages = [:]
+            loadCache(layout)
             onChange?()
+            if isComplete {
+                locateSearch(lastSearch)
+                return
+            }
         }
         task = Task { [weak self] in
             await self?.run(layout: layout, appearance: appearance)
@@ -204,10 +216,64 @@ final class BKBookPaginator {
             columnCounts[spineIndex] = max(1, Int(rawColumns ?? "") ?? count)
             record(count, for: spineIndex)
         }
+        if isComplete { saveCache(layout) }
+    }
+
+    // MARK: Saved counts
+
+    /// One finished count. A file holds the latest few for a book, one per layout.
+    private struct SavedCount: Codable {
+        let layout: Layout
+        let pageCounts: [Int: Int]
+        let columnCounts: [Int: Int]
+        let asked: [LocatedPlace]
+        let located: [LocatedPlace: Int]
+    }
+
+    private static let savedLayoutsPerBook = 4
+
+    /// Where a book's counts are saved: under Caches, which the system may clear.
+    static func cacheURL(bookId: String) -> URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+              let name = bookId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return caches.appendingPathComponent("BookKit/PageCounts/\(name).json")
+    }
+
+    private func savedCounts() -> [SavedCount] {
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL) else { return [] }
+        return (try? JSONDecoder().decode([SavedCount].self, from: data)) ?? []
+    }
+
+    /// Takes the saved count for `layout`. Chapters with places the count didn't look for (a new mark)
+    /// are left out, so `run` lays out only those.
+    private func loadCache(_ layout: Layout) {
+        guard let saved = savedCounts().first(where: { $0.layout == layout }),
+              Set(saved.pageCounts.keys) == Set(book.spine.indices) else { return }
+        let asked = Set(saved.asked)
+        for spineIndex in book.spine.indices {
+            let places = (locators?(spineIndex) ?? []).map { LocatedPlace(spineIndex: spineIndex, locator: $0) }
+            guard places.allSatisfy(asked.contains) else { continue }
+            pageCounts[spineIndex] = saved.pageCounts[spineIndex]
+            columnCounts[spineIndex] = saved.columnCounts[spineIndex]
+        }
+        askedPlaces = asked.filter { pageCounts[$0.spineIndex] != nil }
+        locatedPages = saved.located.filter { pageCounts[$0.key.spineIndex] != nil }
+    }
+
+    private func saveCache(_ layout: Layout) {
+        guard let cacheURL else { return }
+        let count = SavedCount(layout: layout, pageCounts: pageCounts, columnCounts: columnCounts,
+                               asked: Array(askedPlaces), located: locatedPages)
+        let saved = [count] + savedCounts().filter { $0.layout != layout }.prefix(Self.savedLayoutsPerBook - 1)
+        guard let data = try? JSONEncoder().encode(saved) else { return }
+        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? data.write(to: cacheURL, options: .atomic)
     }
 
     private func locate(_ places: [Locator], in spineIndex: Int, webView: WKWebView, isVertical: Bool) async {
         for place in Set(places) {
+            askedPlaces.insert(LocatedPlace(spineIndex: spineIndex, locator: place))
             let script: String
             switch place {
             case .fragment(let id):

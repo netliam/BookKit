@@ -164,6 +164,7 @@ final class BKReaderViewModel: ObservableObject {
         self.showContents = false
         self.paginator = BKBookPaginator(book: book, userPreferences: userPreferencesProtocol,
                                          fonts: configuration.fonts)
+        paginator.cacheURL = BKBookPaginator.cacheURL(bookId: configuration.bookId ?? book.uniqueIdentifier)
         paginator.locators = { [weak self] spineIndex in
             self?.locators(in: spineIndex) ?? []
         }
