@@ -29,16 +29,31 @@ enum BKChapterViewAction {
     case openLink(URL)
 }
 
-struct BKChapterWebView: UIViewRepresentable {
+#if os(macOS)
+extension BKChapterWebView: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView(context: context) }
+    func updateNSView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
+}
+#else
+extension BKChapterWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView(context: context) }
+    func updateUIView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
+}
+#endif
+
+@MainActor
+struct BKChapterWebView {
 
     @ObservedObject var viewModel: BKChapterWebViewModel
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeWebView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsAirPlayForMediaPlayback = false
+        #if os(iOS)
         config.allowsInlineMediaPlayback = true
         // Like Books: the selection grows by character, across paragraphs, instead of snapping to whole blocks.
         config.selectionGranularity = .character
+        #endif
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         // config.preferences.javaScriptEnabled = true
 
@@ -54,6 +69,21 @@ struct BKChapterWebView: UIViewRepresentable {
         }
         #endif
         webView.navigationDelegate = context.coordinator
+        #if os(macOS)
+        // Transparent, like `isOpaque = false` on iOS.
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.allowsBackForwardNavigationGestures = false
+        webView.onScrollWheel = { [weak coordinator = context.coordinator, weak webView] event in
+            guard let webView else { return false }
+            coordinator?.scrollWheel(event, in: webView)
+            return false
+        }
+        let click = NSClickGestureRecognizer(target: context.coordinator,
+                                             action: #selector(Coordinator.handleChromeTap(_:)))
+        // Clicks still reach the page, for links, highlights and selection.
+        click.delaysPrimaryMouseButtonEvents = false
+        webView.addGestureRecognizer(click)
+        #else
         webView.scrollView.decelerationRate = .normal
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -70,22 +100,23 @@ struct BKChapterWebView: UIViewRepresentable {
         webView.scrollView.delegate = context.coordinator
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.isUserInteractionEnabled = true // (scrolling stays managed by TabView disable)
+        let tap = UITapGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.handleChromeTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        webView.addGestureRecognizer(tap)
+        #endif
 
         webView.setLineFocus(enabled: viewModel.userPreferences.getLineFocus() && viewModel.configuration.showsLineGuide,
                              appearance: viewModel.appearance,
                              style: viewModel.userPreferences.getLineFocusStyle())
         context.coordinator.lazyWebView = webView
         context.coordinator.appliedAppearance = viewModel.appearance
-        let tap = UITapGestureRecognizer(target: context.coordinator,
-                                         action: #selector(Coordinator.handleChromeTap(_:)))
-        tap.cancelsTouchesInView = false
-        tap.delegate = context.coordinator
-        webView.addGestureRecognizer(tap)
 
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    func update(_ webView: WKWebView, context: Context) {
         // A color-only theme change (the font weight is part of the view's id) recolors in place.
         if let applied = context.coordinator.appliedAppearance, applied != viewModel.appearance,
            let readerWebView = webView as? BKWebView {
@@ -111,11 +142,7 @@ struct BKChapterWebView: UIViewRepresentable {
                                                         fonts: viewModel.configuration.fonts)
             webView.loadHTMLString(htmlContent, baseURL: viewModel.chapterURL.deletingLastPathComponent())
             context.coordinator.currentChapterURL = viewModel.chapterURL
-            UIView.animate(
-                withDuration: BKChapterWebView.Constants.fadeDuration
-            ) {
-                webView.alpha = 0
-            }
+            webView.bkFade(to: 0, duration: BKChapterWebView.Constants.fadeDuration)
             viewModel.onAction(.canTouch(enable: false))
         }
         context.coordinator.readAccessURL = viewModel.readAccessURL

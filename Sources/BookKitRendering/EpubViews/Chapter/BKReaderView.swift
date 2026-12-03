@@ -47,9 +47,8 @@ public struct BKReaderView: View {
         .overlay(alignment: .bottom) {
             bottomChrome
         }
-        .background(BKWindowSceneReader { viewModel.windowScene = $0 })
+        .readerWindow(viewModel)
         .background(keyboardShortcuts)
-        .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .sheet(isPresented: $viewModel.showSettings) {
             sheetSettingsView
@@ -97,26 +96,36 @@ public struct BKReaderView: View {
 
     /// Vertical (scrolling) mode: one scrolling web view per chapter.
     private var scrollingReader: some View {
+        #if os(macOS)
+        // No paged TabView on macOS: the current chapter only, replaced as the reader moves on.
+        scrollingChapter(viewModel.currentSelection)
+            .id(viewModel.currentSelection)
+        #else
         TabView(selection: $viewModel.currentSelection) {
             ForEach(0..<viewModel.bookSpines.count, id: \.self) { idx in
-                Group {
-                    if let chapterURL = viewModel.chapterURL(for: idx) {
-                        chapterView(chapterURL, idx: idx)
-                            .padding(.horizontal, viewModel.textLayout.margins.inset)
-                            .padding(.top, BKReaderChrome.topInset)
-                            .padding(.bottom, BKReaderChrome.bottomInset)
-                            .id(viewModel.readerConfigId(for: idx))
-                    } else {
-                        Text(String(format: L("Unable to open section %lld."), idx + 1))
-                            .foregroundStyle(viewModel.textColor)
-                            .padding()
-                    }
-                }
-                .tag(idx)
-                .gesture(viewModel.gesture)
+                scrollingChapter(idx)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        #endif
+    }
+
+    private func scrollingChapter(_ idx: Int) -> some View {
+        Group {
+            if let chapterURL = viewModel.chapterURL(for: idx) {
+                chapterView(chapterURL, idx: idx)
+                    .padding(.horizontal, viewModel.textLayout.margins.inset)
+                    .padding(.top, BKReaderChrome.topInset)
+                    .padding(.bottom, BKReaderChrome.bottomInset)
+                    .id(viewModel.readerConfigId(for: idx))
+            } else {
+                Text(String(format: L("Unable to open section %lld."), idx + 1))
+                    .foregroundStyle(viewModel.textColor)
+                    .padding()
+            }
+        }
+        .tag(idx)
+        .gesture(viewModel.gesture)
     }
 
     private func chapterView(_ chapterURL: URL, idx: Int) -> some View {
@@ -162,6 +171,20 @@ extension BKReaderView {
     }
 }
 
+private extension View {
+    /// Tracks the iOS window scene (brightness, rotation lock) and hides the navigation bar; a Mac
+    /// window has neither.
+    func readerWindow(_ viewModel: BKReaderViewModel) -> some View {
+        #if os(iOS)
+        background(BKWindowSceneReader { viewModel.windowScene = $0 })
+            .toolbar(.hidden, for: .navigationBar)
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
 /// Reports the window scene the reader is shown in, as it moves between windows.
 struct BKWindowSceneReader: UIViewRepresentable {
     let onChange: (UIWindowScene?) -> Void
@@ -186,6 +209,7 @@ struct BKWindowSceneReader: UIViewRepresentable {
         }
     }
 }
+#endif
 
 #if DEBUG
 

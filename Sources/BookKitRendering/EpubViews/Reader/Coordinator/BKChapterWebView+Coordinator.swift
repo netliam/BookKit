@@ -74,11 +74,16 @@ extension BKChapterWebView {
         var appliedAppearance: BKReaderAppearance?
         weak var viewModel: BKChapterWebViewModel?
 
-        private var cachedTotalPages: Int = 0
-        private var currentPageOneBased: Int = 0
+        fileprivate var cachedTotalPages: Int = 0
+        fileprivate var currentPageOneBased: Int = 0
         /// Overrides the line focused after the next page settle (e.g. a search match, or the last line
         /// when landing on a chapter's last page). Otherwise it follows the paging direction.
-        private var pendingFocusAnchor: BKLineFocusController.Anchor?
+        fileprivate var pendingFocusAnchor: BKLineFocusController.Anchor?
+        #if os(macOS)
+        /// Whether the current scroll gesture began at the top or bottom of the chapter.
+        var scrollStartedAtEdge: ScrollEdge?
+        var scrollDelta: CGFloat = 0
+        #endif
 
         let opensExternalLinks: Bool
         let spineIndex: Int
@@ -104,10 +109,7 @@ extension BKChapterWebView {
         private func setInteractivity(_ enabled: Bool, on webView: WKWebView?, animated: Bool = true) {
             guard let webView else { return }
             onAction(.canTouch(enable: enabled))
-            let duration = animated ? Constants.fadeDuration : 0
-            UIView.animate(withDuration: duration) {
-                webView.alpha = enabled ? 1 : 0
-            }
+            webView.bkFade(to: enabled ? 1 : 0, duration: animated ? Constants.fadeDuration : 0)
         }
 
         /// Lets the fade-out finish so the jump that follows isn't visible.
@@ -118,7 +120,7 @@ extension BKChapterWebView {
         @MainActor
         private func scrollAndReport(_ method: JSMethod, webView: WKWebView) async {
             _ = try? await webView.evaluateJavaScriptAsync(method.rawValue)
-            scrollViewDidEndDecelerating(webView.scrollView)
+            await reportPosition(of: webView)
         }
 
         private func applyPagination(_ webView: WKWebView) async -> String? {
@@ -193,7 +195,7 @@ extension BKChapterWebView {
                 await self.restoreInitialPositionIfNeeded(on: webView)
                 await self.lazyWebView?.loadHighlights()
                 await webView.waitForLayout()
-                self.scrollViewDidEndDecelerating(webView.scrollView)
+                await self.reportPosition(of: webView)
                 self.setInteractivity(true, on: webView, animated: true)
             }
         }
@@ -227,7 +229,7 @@ extension BKChapterWebView {
                     await self.scrollAndReport(.scrollToFirstPage, webView: webView)
                 }
                 await webView.waitForLayout()
-                self.scrollViewDidEndDecelerating(webView.scrollView)
+                await self.reportPosition(of: webView)
                 self.setInteractivity(true, on: webView, animated: true)
             }
         }
@@ -262,7 +264,7 @@ extension BKChapterWebView {
                 if case .search = jump { self.pendingFocusAnchor = .searchMatch }
                 await self.perform(jump, on: webView)
                 await webView.waitForLayout()
-                self.scrollViewDidEndDecelerating(webView.scrollView)
+                await self.reportPosition(of: webView)
                 self.setInteractivity(true, on: webView, animated: true)
             }
         }
@@ -271,54 +273,36 @@ extension BKChapterWebView {
 
 // MARK: - Webview Scroll listener
 
-extension BKChapterWebView.Coordinator: UIScrollViewDelegate {
-    func scrollViewWillEndDragging(_ scrollView: UIScrollView,
-                                   withVelocity velocity: CGPoint,
-                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-        guard orientation == .vertical else { return }
-        let atTop = scrollView.contentOffset.y <= 0.0
-        let visibleHeight = scrollView.bounds.size.height
-        let contentHeight = scrollView.contentSize.height
-        let atBottom = contentHeight > 0 && (scrollView.contentOffset.y + visibleHeight) >= (contentHeight - 1.0)
-
-        // Threshold velocity to avoid accidental triggers
-        let threshold: CGFloat = 0.5
-
-        if atBottom && velocity.y > threshold {
-            // Ask container to move to next chapter
-            onAction(.navigateToNextChapter)
-        } else if atTop && velocity.y < -threshold {
-            // Ask container to move to previous chapter
-            onAction(.navigateToPreviousChapter)
-            viewModel?.updateCurrentPage(target: spineIndex)
-        }
-    }
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        // The focus band can't follow the text while it moves; it comes back when scrolling settles.
-        lazyWebView?.lineFocus?.suspend()
-    }
-
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate {
-            scrollViewDidEndDecelerating(scrollView)
-        }
-    }
-
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+extension BKChapterWebView.Coordinator {
+    /// Reports the page the reader has scrolled to and its reading position.
+    @MainActor
+    func reportPosition(of webView: WKWebView) async {
+        #if os(macOS)
+        // No scroll view to ask on macOS: the page reports its own scroll metrics.
+        let script = "JSON.stringify([scrollX, scrollY, innerWidth, innerHeight, "
+            + "document.scrollingElement.scrollWidth, document.scrollingElement.scrollHeight])"
+        guard let raw = try? await webView.evaluateJavaScriptAsync(script),
+              let metrics = try? JSONDecoder().decode([CGFloat].self, from: Data(raw.utf8)),
+              metrics.count == 6 else { return }
         let isHorizontal = orientation == .horizontal
-        let pageLength = isHorizontal ? scrollView.frame.size.width : scrollView.frame.size.height
+        reportPage(offset: isHorizontal ? metrics[0] : metrics[1],
+                   pageLength: isHorizontal ? metrics[2] : metrics[3],
+                   contentLength: isHorizontal ? metrics[4] : metrics[5],
+                   insetStart: 0, insetEnd: 0)
+        #else
+        scrollViewDidEndDecelerating(webView.scrollView)
+        #endif
+    }
+
+    /// The page at `offset` along the reading direction, reported with its reading position.
+    func reportPage(offset rawOffset: CGFloat, pageLength: CGFloat, contentLength: CGFloat,
+                    insetStart insetTop: CGFloat, insetEnd insetBottom: CGFloat) {
+        let isHorizontal = orientation == .horizontal
         guard pageLength > 0 else { return }
 
-        // Use JS-reported total pages when available to avoid rounding drift vs CSS sizing
-        let contentLength = isHorizontal ? scrollView.contentSize.width : scrollView.contentSize.height
         // Include a tiny epsilon to avoid ceil jitter when the content length is extremely close to an exact multiple
         let computedTotal = Int(ceil(((contentLength / max(1, pageLength)) - 1e-6)))
         let totalPages = max(1, cachedTotalPages > 0 ? cachedTotalPages : computedTotal)
-
-        // Normalize offset accounting for insets (on iOS, initial contentOffset can be -inset)
-        let rawOffset = isHorizontal ? scrollView.contentOffset.x : scrollView.contentOffset.y
-        let insetTop = isHorizontal ? scrollView.adjustedContentInset.left : scrollView.adjustedContentInset.top
-        let insetBottom = isHorizontal ? scrollView.adjustedContentInset.right : scrollView.adjustedContentInset.bottom
         let effectiveOffset = max(0, rawOffset + insetTop)
 
         // Indexing strategy:
@@ -366,11 +350,120 @@ extension BKChapterWebView.Coordinator: UIScrollViewDelegate {
     }
 }
 
+#if os(macOS)
+extension BKChapterWebView.Coordinator {
+    /// Scrolling past the end (or start) of a chapter goes to the next (or previous) one, and the
+    /// position is reported once a scroll settles.
+    @MainActor
+    func scrollWheel(_ event: NSEvent, in webView: WKWebView) {
+        guard orientation == .vertical else { return }
+        if event.phase == .began {
+            scrollDelta = 0
+            scrollStartedAtEdge = nil
+            Task { @MainActor [weak self, weak webView] in
+                guard let self, let webView else { return }
+                self.scrollStartedAtEdge = await self.edge(of: webView)
+            }
+        }
+        scrollDelta += event.scrollingDeltaY
+        if event.phase == .ended, let edge = scrollStartedAtEdge {
+            scrollStartedAtEdge = nil
+            // Pulling on past the end of the chapter, like the overscroll on iOS.
+            let threshold: CGFloat = 40
+            if edge == .bottom && scrollDelta < -threshold {
+                onAction(.navigateToNextChapter)
+                return
+            }
+            if edge == .top && scrollDelta > threshold {
+                onAction(.navigateToPreviousChapter)
+                viewModel?.updateCurrentPage(target: spineIndex)
+                return
+            }
+        }
+        // A trackpad scroll settles when its fingers lift or its momentum ends; a mouse wheel has
+        // no phases, and each tick is a whole scroll.
+        let settled = event.phase == .ended || event.momentumPhase == .ended
+            || (event.phase == [] && event.momentumPhase == [])
+        guard settled else { return }
+        Task { @MainActor [weak self, weak webView] in
+            guard let webView else { return }
+            await self?.reportPosition(of: webView)
+        }
+    }
+
+    enum ScrollEdge { case top, bottom }
+
+    @MainActor
+    private func edge(of webView: WKWebView) async -> ScrollEdge? {
+        let raw = try? await webView.evaluateJavaScriptAsync(
+            "(function(){var d=document.scrollingElement;"
+            + "return d.scrollTop<=0?'top':(d.scrollTop+innerHeight>=d.scrollHeight-1?'bottom':'');})()")
+        return raw == "top" ? .top : raw == "bottom" ? .bottom : nil
+    }
+}
+#endif
+
+#if os(iOS)
+extension BKChapterWebView.Coordinator: UIScrollViewDelegate {
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView,
+                                   withVelocity velocity: CGPoint,
+                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        guard orientation == .vertical else { return }
+        let atTop = scrollView.contentOffset.y <= 0.0
+        let visibleHeight = scrollView.bounds.size.height
+        let contentHeight = scrollView.contentSize.height
+        let atBottom = contentHeight > 0 && (scrollView.contentOffset.y + visibleHeight) >= (contentHeight - 1.0)
+
+        // Threshold velocity to avoid accidental triggers
+        let threshold: CGFloat = 0.5
+
+        if atBottom && velocity.y > threshold {
+            // Ask container to move to next chapter
+            onAction(.navigateToNextChapter)
+        } else if atTop && velocity.y < -threshold {
+            // Ask container to move to previous chapter
+            onAction(.navigateToPreviousChapter)
+            viewModel?.updateCurrentPage(target: spineIndex)
+        }
+    }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // The focus band can't follow the text while it moves; it comes back when scrolling settles.
+        lazyWebView?.lineFocus?.suspend()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate {
+            scrollViewDidEndDecelerating(scrollView)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        let isHorizontal = orientation == .horizontal
+        // Normalize offset accounting for insets (on iOS, initial contentOffset can be -inset)
+        reportPage(offset: isHorizontal ? scrollView.contentOffset.x : scrollView.contentOffset.y,
+                   pageLength: isHorizontal ? scrollView.frame.size.width : scrollView.frame.size.height,
+                   contentLength: isHorizontal ? scrollView.contentSize.width : scrollView.contentSize.height,
+                   insetStart: isHorizontal ? scrollView.adjustedContentInset.left : scrollView.adjustedContentInset.top,
+                   insetEnd: isHorizontal ? scrollView.adjustedContentInset.right : scrollView.adjustedContentInset.bottom)
+    }
+}
+#endif
+
 // MARK: - Reader controls
 
-extension BKChapterWebView.Coordinator: UIGestureRecognizerDelegate {
+extension BKChapterWebView.Coordinator {
     /// A tap on the page shows or hides the reader controls, unless it's on a highlight (which
     /// opens the highlight's menu instead).
+    #if os(macOS)
+    @objc func handleChromeTap(_ recognizer: NSClickGestureRecognizer) {
+        guard let webView = recognizer.view as? BKWebView else { return }
+        let point = webView.viewportPoint(recognizer.location(in: webView))
+        Task { @MainActor [weak self] in
+            if await webView.hasHighlight(at: point) { return }
+            self?.onAction(.toggleChrome)
+        }
+    }
+    #else
     @objc func handleChromeTap(_ recognizer: UITapGestureRecognizer) {
         guard let view = recognizer.view else { return }
         let point = recognizer.location(in: view)
@@ -379,6 +472,11 @@ extension BKChapterWebView.Coordinator: UIGestureRecognizerDelegate {
             self?.onAction(.toggleChrome)
         }
     }
+    #endif
+}
+
+#if os(iOS)
+extension BKChapterWebView.Coordinator: UIGestureRecognizerDelegate {
 
     // Don't block scrolling, text selection, highlight taps or line focus.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -386,6 +484,7 @@ extension BKChapterWebView.Coordinator: UIGestureRecognizerDelegate {
         true
     }
 }
+#endif
 
 // MARK: - Line focus
 
