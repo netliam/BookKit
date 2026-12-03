@@ -11,8 +11,9 @@ import BookKitCore
 
 /// The PDF page view: one page at a time with horizontal paging, the Books-style selection menu
 /// (colors first), a menu on tapped highlights, edge taps to turn pages and a center tap for the
-/// reader controls.
-final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
+/// reader controls. On macOS: single pages turned with the keys or edge clicks, and the menus are
+/// context menus.
+final class BKPDFView: PDFView {
 
     private enum Constants {
         static let edgeTapFraction: CGFloat = 0.2
@@ -21,9 +22,10 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
     }
 
     weak var viewModel: BKPDFReaderViewModel?
-    private lazy var highlightMenu = UIEditMenuInteraction(delegate: self)
     /// The highlight whose menu is showing.
     private var tappedHighlight: BKHighlight?
+    #if os(iOS)
+    private lazy var highlightMenu = UIEditMenuInteraction(delegate: self)
     /// Lets the tap work alongside PDFKit's gestures without changing how those behave.
     private let tapDelegate = BKSimultaneousGestureDelegate()
 
@@ -41,6 +43,12 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
         super.layoutSubviews()
         updateLayout()
     }
+    #else
+    override func layout() {
+        super.layout()
+        updateLayout()
+    }
+    #endif
 
     /// One page turned like a book, or two side by side (the first alone, as a cover) when the view
     /// is wide enough and spreads are allowed. PDFKit's page view controller only does single pages.
@@ -52,13 +60,105 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
         let page = currentPage
         displayMode = twoUp ? .twoUp : .singlePage
         displaysAsBook = twoUp
+        #if os(iOS)
         usePageViewController(!twoUp, withViewOptions: [UIPageViewController.OptionsKey.interPageSpacing: 16])
+        #endif
         autoScales = true
         if let page { go(to: page) }
         viewModel.isTwoUp = twoUp
     }
 
     private var isLaidOut = false
+
+    /// A click on a highlight opens its menu; else edge clicks turn the page and the middle toggles
+    /// the reader controls. `point` is in this view's coordinates.
+    private func handleTap(at point: CGPoint) {
+        guard let viewModel else { return }
+        if let page = page(for: point, nearest: false),
+           let highlight = viewModel.highlight(at: convert(point, to: page), on: page) {
+            bkPresent(.highlightMenu(highlight), hook: viewModel.host.presentPanel) {
+                tappedHighlight = highlight
+                showHighlightMenu(at: point)
+            }
+            return
+        }
+        let x = point.x / max(bounds.width, 1)
+        if x > 1 - Constants.edgeTapFraction {
+            goToNextPage(nil)
+        } else if x < Constants.edgeTapFraction {
+            goToPreviousPage(nil)
+        } else {
+            viewModel.isChromeVisible.toggle()
+        }
+    }
+
+    #if os(macOS)
+    func installTapHandling() {
+        let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick(_:)))
+        // Clicks still reach PDFKit, for selection and links.
+        click.delaysPrimaryMouseButtonEvents = false
+        addGestureRecognizer(click)
+    }
+
+    @objc private func handleClick(_ recognizer: NSClickGestureRecognizer) {
+        // A click ends a selection without doing anything else (PDFKit clears it itself).
+        if let selection = currentSelection, !(selection.string ?? "").isEmpty { return }
+        handleTap(at: recognizer.location(in: self))
+    }
+
+    private func showHighlightMenu(at point: CGPoint) {
+        guard let highlight = tappedHighlight else { return }
+        let menu = NSMenu()
+        menu.items = swatchItems { [weak viewModel] style, color in
+            viewModel?.recolor(highlight, style: style, color: color)
+        } + [
+            .separator(),
+            BKMenuItem(L("Copy"), symbol: "doc.on.doc") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(highlight.text, forType: .string)
+            },
+            BKMenuItem(L("Remove Highlight"), symbol: "trash") { [weak viewModel] in
+                viewModel?.delete(highlight)
+            }
+        ]
+        menu.popUp(positioning: nil, at: point, in: self)
+    }
+
+    /// The context menu on a selection starts with the colors and Search, like on iOS.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        guard let menu, let selection = currentSelection, let text = selection.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return menu }
+        let items = swatchItems { [weak viewModel] style, color in
+            viewModel?.highlight(selection, style: style, color: color)
+        } + [
+            BKMenuItem(L("Search"), symbol: "magnifyingglass") { [weak viewModel] in
+                viewModel?.searchBook(for: text.trimmingCharacters(in: .whitespacesAndNewlines))
+            },
+            .separator()
+        ]
+        for (index, item) in items.enumerated() {
+            menu.insertItem(item, at: index)
+        }
+        return menu
+    }
+
+    /// Every palette color, named.
+    private func swatchItems(apply: @escaping (BKAnnotationStyle, String) -> Void) -> [NSMenuItem] {
+        let palettes = viewModel?.menuConfiguration.palettes ?? BKHighlightPalette.books
+        return palettes.flatMap { palette in
+            palette.colors.map { color in
+                let symbol = palette.colors.count == 1 ? palette.style.systemImage : "circle.fill"
+                return BKMenuItem(color.name, symbol: symbol, tint: NSColor(hex: color.hex) ?? .labelColor) {
+                    apply(palette.style, color.hex)
+                }
+            }
+        }
+    }
+    #else
+    private func showHighlightMenu(at point: CGPoint) {
+        highlightMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
 
     /// Adds the tap recognizer once PDFKit has installed its own (so double-tap zoom wins).
     func installTapHandling() {
@@ -77,29 +177,12 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
     }
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
-        guard let viewModel else { return }
-        let point = recognizer.location(in: self)
         // A tap ends a selection without doing anything else.
         if let selection = currentSelection, !(selection.string ?? "").isEmpty {
             clearSelection()
             return
         }
-        if let page = page(for: point, nearest: false),
-           let highlight = viewModel.highlight(at: convert(point, to: page), on: page) {
-            bkPresent(.highlightMenu(highlight), hook: viewModel.host.presentPanel) {
-                tappedHighlight = highlight
-                highlightMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
-            }
-            return
-        }
-        let x = point.x / max(bounds.width, 1)
-        if x > 1 - Constants.edgeTapFraction {
-            goToNextPage(nil)
-        } else if x < Constants.edgeTapFraction {
-            goToPreviousPage(nil)
-        } else {
-            viewModel.isChromeVisible.toggle()
-        }
+        handleTap(at: recognizer.location(in: self))
     }
 
     // MARK: - Selection menu
@@ -148,8 +231,13 @@ final class BKPDFView: PDFView, @preconcurrency UIEditMenuInteractionDelegate {
         return row
     }
 
-    // MARK: - Highlight menu
+    #endif
+}
 
+// MARK: - Highlight menu
+
+#if os(iOS)
+extension BKPDFView: @preconcurrency UIEditMenuInteractionDelegate {
     func editMenuInteraction(_ interaction: UIEditMenuInteraction,
                              menuFor configuration: UIEditMenuConfiguration,
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
@@ -174,29 +262,43 @@ private final class BKSimultaneousGestureDelegate: NSObject, UIGestureRecognizer
         true
     }
 }
+#endif
 
 // MARK: - SwiftUI
 
-struct BKPDFContainer: UIViewRepresentable {
+#if os(macOS)
+extension BKPDFContainer: NSViewRepresentable {
+    func makeNSView(context: Context) -> BKPDFView { makeView(context: context) }
+    func updateNSView(_ view: BKPDFView, context: Context) { view.updateLayout() }
+}
+#else
+extension BKPDFContainer: UIViewRepresentable {
+    func makeUIView(context: Context) -> BKPDFView { makeView(context: context) }
+    func updateUIView(_ view: BKPDFView, context: Context) { view.updateLayout() }
+}
+#endif
+
+@MainActor
+struct BKPDFContainer {
 
     @ObservedObject var viewModel: BKPDFReaderViewModel
 
-    func makeUIView(context: Context) -> BKPDFView {
+    func makeView(context: Context) -> BKPDFView {
         let view = BKPDFView()
         view.viewModel = viewModel
         view.displayDirection = .horizontal
         view.autoScales = true
+        #if os(macOS)
+        view.backgroundColor = .underPageBackgroundColor
+        #else
         view.backgroundColor = .secondarySystemBackground
+        #endif
         view.document = viewModel.document
         view.updateLayout()
         view.installTapHandling()
         viewModel.pdfView = view
         context.coordinator.observe(view, viewModel: viewModel)
         return view
-    }
-
-    func updateUIView(_ view: BKPDFView, context: Context) {
-        view.updateLayout()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }

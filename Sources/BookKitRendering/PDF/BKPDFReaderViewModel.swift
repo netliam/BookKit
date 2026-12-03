@@ -261,9 +261,9 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
         annotation.quadrilateralPoints = location.rects.flatMap { rect -> [NSValue] in
             let r = rect.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
             return [CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY),
-                    CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY)].map { NSValue(cgPoint: $0) }
+                    CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY)].map(NSValue.bkPoint)
         }
-        let color = UIColor(hex: highlight.color) ?? .systemYellow
+        let color = BKColor(hex: highlight.color) ?? .systemYellow
         // PDFKit blends highlight annotations with the page, so the text stays readable at full color.
         annotation.color = color
         return annotation

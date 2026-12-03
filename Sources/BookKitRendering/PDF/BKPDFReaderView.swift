@@ -87,9 +87,9 @@ public struct BKPDFReaderView: View {
             .ignoresSafeArea()
             .overlay(alignment: .top) { topChrome }
             .overlay(alignment: .bottom) { bottomChrome }
-            .toolbar(.hidden, for: .navigationBar)
+            .bkNavigationBarHidden()
             .navigationBarBackButtonHidden(true)
-            .statusBarHidden(!showsChrome)
+            .bkStatusBarHidden(!showsChrome)
             .sheet(isPresented: $viewModel.showContents) {
                 viewModel.contentsPanel(onDone: {})
                     .presentationDetents([.medium, .large])
@@ -239,11 +239,11 @@ struct BKPDFSearchView: View {
             }
             .searchable(text: Binding(get: { viewModel.searchQuery },
                                       set: { if $0 != viewModel.searchQuery { viewModel.search($0) } }),
-                        placement: .navigationBarDrawer(displayMode: .always))
+                        placement: .bkAlwaysShown)
             .navigationTitle(L("Search Book"))
-            .navigationBarTitleDisplayMode(.inline)
+            .bkInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .bkTrailing) {
                     Button(L("Close")) { if let onDone { onDone() } else { dismiss() } }
                 }
             }
