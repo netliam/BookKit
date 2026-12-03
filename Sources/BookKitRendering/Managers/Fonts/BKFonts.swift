@@ -16,18 +16,18 @@ enum BKFonts {
     case roboto(CGFloat)
     case lora(CGFloat)
 
-    var uiFont: UIFont {
+    var uiFont: BKFont {
         switch self {
         case .andadaPro(let size):
-            return UIFont.init(name: "AndadaPro-Regular", size: size) ?? UIFont.systemFont(ofSize: size)
+            return BKFont.init(name: "AndadaPro-Regular", size: size) ?? BKFont.systemFont(ofSize: size)
         case .lato(let size):
-            return UIFont.init(name: "Lato-Regular", size: size) ?? UIFont.systemFont(ofSize: size)
+            return BKFont.init(name: "Lato-Regular", size: size) ?? BKFont.systemFont(ofSize: size)
         case .raleway(let size):
-            return UIFont.init(name: "Raleway-Regular", size: size) ?? UIFont.systemFont(ofSize: size)
+            return BKFont.init(name: "Raleway-Regular", size: size) ?? BKFont.systemFont(ofSize: size)
         case .roboto(let size):
-            return UIFont.init(name: "Roboto-Regular", size: size) ?? UIFont.systemFont(ofSize: size)
+            return BKFont.init(name: "Roboto-Regular", size: size) ?? BKFont.systemFont(ofSize: size)
         case .lora(let size):
-            return UIFont.init(name: "Lora-Regular", size: size) ?? UIFont.systemFont(ofSize: size)
+            return BKFont.init(name: "Lora-Regular", size: size) ?? BKFont.systemFont(ofSize: size)
         }
     }
 

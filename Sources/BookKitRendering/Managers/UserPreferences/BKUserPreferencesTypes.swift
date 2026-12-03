@@ -212,10 +212,10 @@ struct BKReaderAppearance: Equatable {
         return background != palette.background || text != palette.text
     }
 
-    var backgroundColor: Color { Color(uiColor: uiBackgroundColor) }
-    var textColor: Color { Color(uiColor: uiTextColor) }
-    var uiBackgroundColor: UIColor { Self.color(background) }
-    var uiTextColor: UIColor { Self.color(text) }
+    var backgroundColor: Color { Color(bkColor: uiBackgroundColor) }
+    var textColor: Color { Color(bkColor: uiTextColor) }
+    var uiBackgroundColor: BKColor { Self.color(background) }
+    var uiTextColor: BKColor { Self.color(text) }
 
     /// Identifies everything that affects layout or colors, for rebuilding pages when it changes.
     var id: String { "\(theme.rawValue)-\(isDark ? "dark" : "light")-\(Self.cssHex(background))\(Self.cssHex(text))" }
@@ -223,15 +223,14 @@ struct BKReaderAppearance: Equatable {
     var cssTextColor: String { Self.cssHex(text) }
 
     /// 0xRRGGBB for a color (sRGB, alpha ignored).
-    static func hex(_ color: UIColor) -> UInt32 {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    static func hex(_ color: BKColor) -> UInt32 {
+        let (red, green, blue, _) = color.bkRGBA
         func channel(_ value: CGFloat) -> UInt32 { UInt32((min(max(value, 0), 1) * 255).rounded()) }
         return channel(red) << 16 | channel(green) << 8 | channel(blue)
     }
 
-    private static func color(_ hex: UInt32) -> UIColor {
-        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
+    private static func color(_ hex: UInt32) -> BKColor {
+        BKColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
                 green: CGFloat((hex >> 8) & 0xFF) / 255,
                 blue: CGFloat(hex & 0xFF) / 255,
                 alpha: 1)

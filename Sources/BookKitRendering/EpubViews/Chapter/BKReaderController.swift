@@ -68,7 +68,7 @@ public enum BKReaderPanel: Equatable {
     /// A footnote, from tapping its reference (EPUB).
     case footnote(String)
     /// A picture from the book, from tapping it (EPUB).
-    case image(UIImage)
+    case image(BKImage)
 }
 
 /// A search match, for an app's own search UI.

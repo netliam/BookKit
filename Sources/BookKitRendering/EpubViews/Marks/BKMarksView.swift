@@ -101,7 +101,7 @@ struct BKMarksView: View {
                 case .notes:
                     Label(L("Notes"), systemImage: "note.text")
                 case let .look(style, color):
-                    let swatch = Color(uiColor: UIColor(hex: color) ?? .label)
+                    let swatch = Color(bkColor: BKColor(hex: color) ?? .label)
                     if style == .highlight {
                         Circle()
                             .fill(swatch)
@@ -184,8 +184,8 @@ struct BKMarksView: View {
 
     /// Highlights and notes show their color; bookmarks stay neutral.
     private func iconColor(for highlight: BKHighlight) -> Color {
-        guard highlight.type != .bookMark, let swatch = UIColor(hex: highlight.color) else { return .secondary }
-        return Color(uiColor: swatch)
+        guard highlight.type != .bookMark, let swatch = BKColor(hex: highlight.color) else { return .secondary }
+        return Color(bkColor: swatch)
     }
 
     private func primaryText(for highlight: BKHighlight) -> String {

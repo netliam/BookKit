@@ -49,7 +49,7 @@ final class BKNotesViewModel: ObservableObject {
 
     /// The highlight's color.
     var quoteColor: Color {
-        Color(uiColor: UIColor(hex: highlight.color) ?? .systemYellow)
+        Color(bkColor: BKColor(hex: highlight.color) ?? .systemYellow)
     }
 
     func noteDidChange(_ text: String) {
