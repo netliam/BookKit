@@ -299,10 +299,14 @@ struct BKReaderCustomizeView: View {
                     ))
                 }
                 if !viewModel.isScrolling {
-                    Toggle(L("Allow Multiple Columns"), isOn: Binding(
-                        get: { viewModel.textLayout.allowsSpreads },
-                        set: { viewModel.setAllowsSpreads($0) }
-                    ))
+                    Picker(L("Two Pages"), selection: Binding(
+                        get: { viewModel.textLayout.spreadMode },
+                        set: { viewModel.setSpreadMode($0) }
+                    )) {
+                        ForEach(BKSpreadMode.allCases, id: \.self) { mode in
+                            Text(mode.name).tag(mode)
+                        }
+                    }
                 }
                 if !viewModel.isScrolling && viewModel.configuration.allowsPageCurl {
                     Picker(L("Page Turn"), selection: Binding(

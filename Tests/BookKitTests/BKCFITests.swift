@@ -225,7 +225,7 @@ extension WebKitBackedTests {
                               count: paragraphs)
             let html = """
             <!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>
-            <script>window.bkAllowSpreads = true;</script><script>\(script)</script></head><body>\(body)</body></html>
+            <script>window.bkSpreadMode = "auto";</script><script>\(script)</script></head><body>\(body)</body></html>
             """
             let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 600))
             let loader = BKPageLoader()

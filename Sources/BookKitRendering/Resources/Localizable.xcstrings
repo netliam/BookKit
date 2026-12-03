@@ -37,7 +37,10 @@
     "All": {
       "extractionState": "manual"
     },
-    "Allow Multiple Columns": {
+    "Always": {
+      "extractionState": "manual"
+    },
+    "Automatic": {
       "extractionState": "manual"
     },
     "Back to %@": {
@@ -191,6 +194,9 @@
       "extractionState": "manual"
     },
     "Narrow": {
+      "extractionState": "manual"
+    },
+    "Never": {
       "extractionState": "manual"
     },
     "No Bookmarks": {
@@ -353,6 +359,9 @@
       "extractionState": "manual"
     },
     "Tight": {
+      "extractionState": "manual"
+    },
+    "Two Pages": {
       "extractionState": "manual"
     },
     "Unable to open section %lld.": {

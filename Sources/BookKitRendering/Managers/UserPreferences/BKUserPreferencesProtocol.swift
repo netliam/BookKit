@@ -120,7 +120,12 @@ extension UserDefaults: BKUserPreferencesProtocol {
         }
         // Justified unless turned off.
         layout.justified = object(forKey: Key.justifyText.rawValue) as? Bool ?? true
-        layout.allowsSpreads = object(forKey: Key.allowSpreads.rawValue) as? Bool ?? true
+        // Saved as a Bool before the three-way mode: on was the width rule, off was never.
+        switch object(forKey: Key.allowSpreads.rawValue) {
+        case let mode as String: layout.spreadMode = BKSpreadMode(rawValue: mode) ?? .auto
+        case let allowed as Bool: layout.spreadMode = allowed ? .auto : .never
+        default: break
+        }
         let steps = BKTextLayout.spacingSteps
         layout.characterSpacing = min(max(integer(forKey: Key.characterSpacing.rawValue), steps.lowerBound), steps.upperBound)
         layout.wordSpacing = min(max(integer(forKey: Key.wordSpacing.rawValue), steps.lowerBound), steps.upperBound)

@@ -305,6 +305,33 @@ public enum BKPageTransition: String, Sendable {
 // MARK: - Text layout
 
 /// Line spacing, a setting in Books' Customize. `original` keeps the book's own.
+/// When the reader shows two pages side by side (EPUB columns, PDF two-up).
+public enum BKSpreadMode: String, CaseIterable, Sendable {
+    /// On pages at least 800 points wide (iPad landscape, Mac windows).
+    case auto
+    /// On pages at least 500 points wide, so an upright iPad gets two pages too.
+    case always
+    /// One page at any width.
+    case never
+
+    public var name: String {
+        switch self {
+        case .auto: L("Automatic")
+        case .always: L("Always")
+        case .never: L("Never")
+        }
+    }
+
+    /// Narrowest page that gets two pages; `nil` for never. Matches `columnsPerPage` in EpubUtil.js.
+    var minWidth: CGFloat? {
+        switch self {
+        case .auto: 800
+        case .always: 500
+        case .never: nil
+        }
+    }
+}
+
 public enum BKLineSpacing: String, CaseIterable, Sendable {
     case original
     case tight
@@ -365,18 +392,23 @@ public struct BKTextLayout: Equatable, Sendable {
     public var margins: BKPageMargins = .normal
     /// Justified, like the reader has always been; off aligns text to the start of the line.
     public var justified: Bool = true
-    /// Two columns side by side on wide pages (Books' "Allow Multiple Columns"); see `columnsPerPage` in EpubUtil.js.
-    public var allowsSpreads: Bool = true
+    /// When to show two columns side by side; see `columnsPerPage` in EpubUtil.js.
+    public var spreadMode: BKSpreadMode = .auto
+    @available(*, deprecated, message: "Use spreadMode.")
+    public var allowsSpreads: Bool {
+        get { spreadMode != .never }
+        set { spreadMode = newValue ? .auto : .never }
+    }
     /// Extra space between letters and between words, as steps (0 is the book's own).
     public var characterSpacing: Int = 0
     public var wordSpacing: Int = 0
 
     public init(lineSpacing: BKLineSpacing = .original, margins: BKPageMargins = .normal, justified: Bool = true,
-                allowsSpreads: Bool = true, characterSpacing: Int = 0, wordSpacing: Int = 0) {
+                spreadMode: BKSpreadMode = .auto, characterSpacing: Int = 0, wordSpacing: Int = 0) {
         self.lineSpacing = lineSpacing
         self.margins = margins
         self.justified = justified
-        self.allowsSpreads = allowsSpreads
+        self.spreadMode = spreadMode
         self.characterSpacing = characterSpacing
         self.wordSpacing = wordSpacing
     }
@@ -391,7 +423,7 @@ public struct BKTextLayout: Equatable, Sendable {
 
     /// Part of the layout ids that decide when pages are counted and laid out again.
     var id: String {
-        "\(lineSpacing.rawValue)-\(margins.rawValue)-\(justified ? "justified" : "ragged")-\(allowsSpreads ? "spreads" : "single")-c\(characterSpacing)w\(wordSpacing)"
+        "\(lineSpacing.rawValue)-\(margins.rawValue)-\(justified ? "justified" : "ragged")-\(spreadMode.rawValue)-c\(characterSpacing)w\(wordSpacing)"
     }
 
     /// The CSS that applies it (margins are native insets around the web view).

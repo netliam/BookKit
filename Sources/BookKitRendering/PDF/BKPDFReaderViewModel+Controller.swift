@@ -61,9 +61,9 @@ extension BKPDFReaderViewModel: BKReaderControllerSource {
         }
     }
 
-    var controllerAllowsSpreads: Bool {
-        get { allowsSpreads }
-        set { allowsSpreads = newValue }
+    var controllerSpreadMode: BKSpreadMode {
+        get { spreadMode }
+        set { spreadMode = newValue }
     }
 
     func go(toFraction fraction: Double) {

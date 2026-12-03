@@ -17,8 +17,6 @@ final class BKPDFView: PDFView {
 
     private enum Constants {
         static let edgeTapFraction: CGFloat = 0.2
-        /// As wide as EPUB spreads need (`SPREAD_MIN_WIDTH` in EpubUtil.js).
-        static let twoUpMinWidth: CGFloat = 800
     }
 
     weak var viewModel: BKPDFReaderViewModel?
@@ -54,7 +52,7 @@ final class BKPDFView: PDFView {
     /// is wide enough and spreads are allowed. PDFKit's page view controller only does single pages.
     func updateLayout() {
         guard let viewModel, bounds.width > 0 else { return }
-        let twoUp = viewModel.allowsSpreads && bounds.width >= Constants.twoUpMinWidth && viewModel.pageCount > 1
+        let twoUp = viewModel.spreadMode.minWidth.map { bounds.width >= $0 } == true && viewModel.pageCount > 1
         guard twoUp != viewModel.isTwoUp || !isLaidOut else { return }
         isLaidOut = true
         let page = currentPage

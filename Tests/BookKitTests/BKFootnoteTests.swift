@@ -141,13 +141,14 @@ extension WebKitBackedTests {
         }
 
         /// Wide landscape pages show two columns (a spread); pages stay one screen apart.
+        /// `always` gives an upright iPad (under 800 points) two columns too.
         @Test func landscapePagesShowTwoColumnsWhenAllowed() async throws {
             let script = try String(contentsOf: Self.util, encoding: .utf8)
             let viewport = "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
             let text = String(repeating: "<p>A line of text that goes on for a while to fill the columns of the page.</p>", count: 60)
-            func layout(allow: Bool) async throws -> [String: Double] {
-                let html = "<html><head>\(viewport)<script>window.bkAllowSpreads = \(allow);</script><script>\(script)</script></head><body>\(text)</body></html>"
-                let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 400))
+            func layout(_ mode: BKSpreadMode, width: CGFloat = 800) async throws -> [String: Double] {
+                let html = "<html><head>\(viewport)<script>window.bkSpreadMode = \"\(mode.rawValue)\";</script><script>\(script)</script></head><body>\(text)</body></html>"
+                let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: 400))
                 let loader = NavigationWaiter()
                 webView.navigationDelegate = loader
                 try await loader.load(html, in: webView)
@@ -163,15 +164,19 @@ extension WebKitBackedTests {
                 """) as? String)
                 return try JSONDecoder().decode([String: Double].self, from: Data(raw.utf8))
             }
-            let spread = try await layout(allow: true)
+            let spread = try await layout(.auto)
             #expect(spread["perPage"] == 2)
             #expect(spread["columns"] == (spread["pages"] ?? 0) * 2)
             #expect(abs((spread["secondColumn"] ?? 0) - (spread["width"] ?? 0) / 2) < 2, "\(spread)")
             #expect(abs((spread["scrollWidth"] ?? 0) - (spread["pages"] ?? 0) * (spread["width"] ?? 0)) < 2, "\(spread)")
 
-            let single = try await layout(allow: false)
+            let single = try await layout(.never)
             #expect(single["perPage"] == 1)
             #expect((single["pages"] ?? 0) > (spread["pages"] ?? 0))
+
+            #expect(try await layout(.auto, width: 744)["perPage"] == 1)
+            #expect(try await layout(.always, width: 744)["perPage"] == 2)
+            #expect(try await layout(.always, width: 400)["perPage"] == 1)
         }
 
         /// Note markers sit in the margin beside a noted passage's last line, outside the text.
@@ -183,7 +188,7 @@ extension WebKitBackedTests {
             let text = String(repeating: "<p>Some words to fill a line or two of the page here.</p>", count: 40)
                 + "<p id='p'>The noted passage is here.</p>"
             func load(width: CGFloat, paged: Bool) async throws -> WKWebView {
-                let html = "<html><head>\(viewport)<script>window.bkAllowSpreads = true;</script><script>\(script)</script></head><body>\(text)</body></html>"
+                let html = "<html><head>\(viewport)<script>window.bkSpreadMode = 'auto';</script><script>\(script)</script></head><body>\(text)</body></html>"
                 let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: 480))
                 let loader = NavigationWaiter()
                 webView.navigationDelegate = loader

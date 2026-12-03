@@ -210,9 +210,9 @@ final class BKReaderSettingsViewModel: ObservableObject {
         textLayout.wordSpacing = step
     }
 
-    func setAllowsSpreads(_ allowed: Bool) {
-        userPreferences.setValue(key: .allowSpreads, type: allowed)
-        textLayout.allowsSpreads = allowed
+    func setSpreadMode(_ mode: BKSpreadMode) {
+        userPreferences.setValue(key: .allowSpreads, type: mode.rawValue)
+        textLayout.spreadMode = mode
     }
 
     func setJustified(_ justified: Bool) {

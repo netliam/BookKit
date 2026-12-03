@@ -94,9 +94,9 @@ extension BKReaderViewModel: BKReaderControllerSource {
         jump(to: scrubTarget(at: fraction))
     }
 
-    var controllerAllowsSpreads: Bool {
-        get { textLayout.allowsSpreads }
-        set { makeSettingsModel()?.setAllowsSpreads(newValue) }
+    var controllerSpreadMode: BKSpreadMode {
+        get { textLayout.spreadMode }
+        set { makeSettingsModel()?.setSpreadMode(newValue) }
     }
 
     func showBuiltIn(_ panel: BKReaderPanel) {

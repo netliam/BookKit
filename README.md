@@ -335,8 +335,10 @@ For a layout like Books on Mac (controls in the title bar, arrows in the margins
 - **`visiblePages`** gives the pages on screen. In a spread each column is a page, as in Books: `book` (e.g.
   `388...389`), `bookTotal`, `chapter`, `chapterTotal` and `pagesLeftInChapter`.
 - **`isAtStart` / `isAtEnd`** tell when to disable the page arrows.
-- **`allowsSpreads`** shows two pages side by side when the reader is at least 800 points wide, for EPUB and PDF
-  (two-up, with the first page alone as a cover).
+- **`spreadMode`** decides when two pages show side by side, for EPUB and PDF (two-up, with the first page
+  alone as a cover): `.auto` from 800 points wide, `.always` from 500 (so an upright iPad gets two pages), or
+  `.never`. Settings shows it as "Two Pages". A setting saved by the old `allowsSpreads` reads as `.auto` or
+  `.never`; `allowsSpreads` still works but is deprecated.
 - **`preview(of:)`** gives a theme's colors and weight as the reader would use them, for Books-style "Aa" tiles.
   `BKReaderTheme.palette(isDark:)` and `fontWeight` give the plain values.
 - **`BKReaderPanelView(.contents, controller:)`** shows a built-in panel (`.contents`, `.search(_:)`, `.settings`,

@@ -43,7 +43,7 @@ enum BKChapterHTMLBuilder {
         let hostFont = fonts.first { $0.storageKey == fontChoice }
         let headInject =
         """
-        <script>window.bkChapterURL = \(chapterURLLiteral); window.bkAllowSpreads = \(userPreferences.getTextLayout().allowsSpreads);</script>\n
+        <script>window.bkChapterURL = \(chapterURLLiteral); window.bkSpreadMode = "\(userPreferences.getTextLayout().spreadMode.rawValue)";</script>\n
         \(styleTag(style))\n
         \(scriptTag(utils))\n
         \(themeStyle(for: appearance))\n

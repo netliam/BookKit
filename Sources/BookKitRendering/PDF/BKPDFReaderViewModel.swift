@@ -38,7 +38,7 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
     @Published private(set) var pageIndex = 0
     @Published var isChromeVisible = false
     /// Two pages side by side on wide views (see `BKPDFView.updateLayout`).
-    @Published var allowsSpreads = true
+    @Published var spreadMode = BKSpreadMode.auto
     /// Whether two pages show side by side now; set by the view.
     @Published var isTwoUp = false
     @Published var showContents = false

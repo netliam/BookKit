@@ -144,11 +144,13 @@
         return String(pageCount);
     }
 
-    // Two columns side by side (a spread, like Books) on a page wide enough for two comfortable
-    // columns, when allowed. By width, not orientation, so iPad and Mac windows switch as they resize.
-    const SPREAD_MIN_WIDTH = 800;
+    // Two columns side by side (a spread, like Books) on a page wide enough for them. By width, not
+    // orientation, so iPad and Mac windows switch as they resize. `bkSpreadMode` is BKSpreadMode:
+    // "auto" from 800 points, "always" from 500 (an upright iPad), "never".
+    const SPREAD_MIN_WIDTH = { auto: 800, always: 500 };
     function columnsPerPage() {
-        return (window.bkAllowSpreads && window.innerWidth >= SPREAD_MIN_WIDTH) ? 2 : 1;
+        const minWidth = SPREAD_MIN_WIDTH[window.bkSpreadMode];
+        return (minWidth && window.innerWidth >= minWidth) ? 2 : 1;
     }
 
     function scrollToLastHorizontalPage() {

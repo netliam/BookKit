@@ -322,16 +322,21 @@ public final class BKReaderController: ObservableObject {
             if newValue.lineSpacing != old.lineSpacing { model.select(newValue.lineSpacing) }
             if newValue.margins != old.margins { model.select(newValue.margins) }
             if newValue.justified != old.justified { model.setJustified(newValue.justified) }
-            if newValue.allowsSpreads != old.allowsSpreads { model.setAllowsSpreads(newValue.allowsSpreads) }
+            if newValue.spreadMode != old.spreadMode { model.setSpreadMode(newValue.spreadMode) }
             model.setCharacterSpacing(newValue.characterSpacing)
             model.setWordSpacing(newValue.wordSpacing)
         }
     }
-    /// Two pages side by side when the reader is at least 800 points wide (EPUB and PDF), like
-    /// Books' "Allow Multiple Columns". On by default.
+    /// When to show two pages side by side (EPUB and PDF): `.auto` from 800 points wide, `.always`
+    /// from 500 (an upright iPad), or `.never`. Automatic by default.
+    public var spreadMode: BKSpreadMode {
+        get { source?.controllerSpreadMode ?? .auto }
+        set { source?.controllerSpreadMode = newValue }
+    }
+    @available(*, deprecated, message: "Use spreadMode.")
     public var allowsSpreads: Bool {
-        get { source?.controllerAllowsSpreads ?? true }
-        set { source?.controllerAllowsSpreads = newValue }
+        get { spreadMode != .never }
+        set { spreadMode = newValue ? .auto : .never }
     }
 
     public var rotationLock: Bool {
@@ -418,8 +423,8 @@ protocol BKReaderControllerSource: AnyObject {
 
     /// The settings the built-in sheet edits (EPUB); `nil` for readers without settings.
     func makeSettingsModel() -> BKReaderSettingsViewModel?
-    /// Two pages side by side on wide views (EPUB and PDF).
-    var controllerAllowsSpreads: Bool { get set }
+    /// When two pages show side by side (EPUB and PDF).
+    var controllerSpreadMode: BKSpreadMode { get set }
     /// A built-in panel's view, for `BKReaderPanelView`; `nil` when this reader has none.
     func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView?
 }
@@ -429,8 +434,8 @@ extension BKReaderControllerSource {
     var controllerBackTitle: String? { nil }
     func goBack() {}
     func makeSettingsModel() -> BKReaderSettingsViewModel? { nil }
-    var controllerAllowsSpreads: Bool {
-        get { false }
+    var controllerSpreadMode: BKSpreadMode {
+        get { .never }
         set {}
     }
 }

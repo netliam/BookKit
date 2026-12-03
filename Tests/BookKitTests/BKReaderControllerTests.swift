@@ -253,10 +253,11 @@ struct BKReaderControllerTests {
     }
 
     @Test func spreadsSettingReachesTheReader() throws {
-        let (reader, controller, _) = try epubReader()
-        #expect(controller.allowsSpreads)
-        controller.allowsSpreads = false
-        #expect(!reader.textLayout.allowsSpreads)
+        let (reader, controller, defaults) = try epubReader()
+        #expect(controller.spreadMode == .auto)
+        controller.spreadMode = .always
+        #expect(reader.textLayout.spreadMode == .always)
+        #expect(defaults.getTextLayout().spreadMode == .always)
     }
 
     @Test func panelsCanBeShownAnywhere() throws {
@@ -285,10 +286,38 @@ struct BKReaderControllerTests {
         #expect(controller.visiblePages?.book == 2...3)
         #expect(controller.isAtEnd)
 
-        controller.allowsSpreads = false
+        controller.spreadMode = .never
         window.layoutIfNeeded()
         #expect(controller.visiblePages?.book?.count == 1)
         withExtendedLifetime(window) {}
+    }
+
+    /// Handoff #22: `.always` gives an upright iPad two pages, and `visiblePages` a range.
+    @Test func pdfShowsTwoPagesOnNarrowViewsWhenAlways() async throws {
+        let controller = BKReaderController()
+        let view = try #require(BKPDFReaderViewBuilder.build(url: try makePDF(), controller: controller))
+        let window = try show(view, width: 744)
+        controller.nextPage()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(controller.visiblePages?.book?.count == 1)
+
+        controller.spreadMode = .always
+        window.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(controller.visiblePages?.book == 2...3)
+        withExtendedLifetime(window) {}
+    }
+
+    /// The old Bool setting reads as `.auto` (on) or `.never` (off).
+    @Test func savedSpreadSettingCarriesOver() throws {
+        let defaults = try #require(UserDefaults(suiteName: "spreads-\(UUID().uuidString)"))
+        #expect(defaults.getTextLayout().spreadMode == .auto)
+        defaults.set(false, forKey: BKUserPreferences.CacheKey.allowSpreads.rawValue)
+        #expect(defaults.getTextLayout().spreadMode == .never)
+        defaults.set(true, forKey: BKUserPreferences.CacheKey.allowSpreads.rawValue)
+        #expect(defaults.getTextLayout().spreadMode == .auto)
+        defaults.set("always", forKey: BKUserPreferences.CacheKey.allowSpreads.rawValue)
+        #expect(defaults.getTextLayout().spreadMode == .always)
     }
 }
 
