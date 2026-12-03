@@ -24,6 +24,18 @@ public enum BKLineFocusStyle: String, CaseIterable, Sendable {
     }
 }
 
+#if os(macOS)
+/// Line focus follows touch, so macOS compiles it out: `BKWebView` never makes one there, and this
+/// stand-in only keeps the shared callers (`webView.lineFocus?.…`) compiling.
+@MainActor
+final class BKLineFocusController {
+    enum Anchor: Equatable { case first, last, keep, searchMatch }
+    let style: BKLineFocusStyle = .guide
+    func refresh(anchor: Anchor) async {}
+    func suspend() {}
+    func detach() {}
+}
+#else
 /// Line focus: keeps one line of text prominent and de-emphasizes the rest of the page.
 ///
 /// The effect is native: `BKLineFocusOverlayView` covers the web view and masks out a band over the
@@ -469,3 +481,4 @@ final class BKLineFocusMaskView: UIView {
         gradientLayer.locations = locations
     }
 }
+#endif
