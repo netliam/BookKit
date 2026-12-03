@@ -44,8 +44,8 @@ enum BKChapterHTMLBuilder {
         let headInject =
         """
         <script>window.bkChapterURL = \(chapterURLLiteral); window.bkAllowSpreads = \(userPreferences.getTextLayout().allowsSpreads);</script>\n
-        <link rel='stylesheet' type='text/css' href=\"\(style)\">\n
-        <script type='text/javascript' src=\"\(utils)\"></script>\n
+        \(styleTag(style))\n
+        \(scriptTag(utils))\n
         \(themeStyle(for: appearance))\n
         <style id="\(layoutStyleId)">\(userPreferences.getTextLayout().css)\n\(hostFont?.css ?? "")</style>\n
         <meta name='viewport'
@@ -86,6 +86,27 @@ enum BKChapterHTMLBuilder {
         return html
     }
 
+    // MARK: Kit resources
+
+    // macOS WebKit only reads files inside the page's base URL (the chapter's folder), so there the
+    // kit's script and stylesheet go in the page itself.
+
+    private static func scriptTag(_ url: URL) -> String {
+        #if os(macOS)
+        "<script type='text/javascript'>\((try? String(contentsOf: url, encoding: .utf8)) ?? "")</script>"
+        #else
+        "<script type='text/javascript' src=\"\(url)\"></script>"
+        #endif
+    }
+
+    private static func styleTag(_ url: URL) -> String {
+        #if os(macOS)
+        "<style>\((try? String(contentsOf: url, encoding: .utf8)) ?? "")</style>"
+        #else
+        "<link rel='stylesheet' type='text/css' href=\"\(url)\">"
+        #endif
+    }
+
     // MARK: Fixed layout
 
     /// A fixed-layout page with the reader's scripts and the highlight styles, sized by its own
@@ -96,7 +117,7 @@ enum BKChapterHTMLBuilder {
         var html = html.replacingOccurrences(of: #"name\s*=\s*["']viewport["']"#,
                                              with: "name=\"bk-original-viewport\"",
                                              options: [.regularExpression, .caseInsensitive])
-        let scriptTags = scripts.map { "<script type='text/javascript' src=\"\($0)\"></script>" }.joined(separator: "\n")
+        let scriptTags = scripts.map(scriptTag).joined(separator: "\n")
         let inject = """
         <script>window.bkChapterURL = \(chapterURLLiteral); window.bkFixedLayout = { width: \(size.width), height: \(size.height) };</script>
         \(scriptTags)
