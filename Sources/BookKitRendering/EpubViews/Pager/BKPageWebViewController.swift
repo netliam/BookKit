@@ -32,12 +32,13 @@ protocol BKPageWebViewControllerDelegate: AnyObject {
     func page(_ page: BKPageWebViewController, didDeleteHighlightWith uuid: String)
 }
 
-/// A single book page for `UIPageViewController`.
+/// A single book page for `UIPageViewController` (on macOS, shown by `BKPagedReaderController` itself).
 ///
 /// Each page owns a web view with its whole chapter laid out in CSS columns (see
 /// `applyHorizontalPagination` in EpubUtil.js). User scrolling is disabled and the scroll view is
 /// pinned to the page's column, so page turns are driven entirely by the page view controller.
-final class BKPageWebViewController: UIViewController {
+/// On macOS the web view has no scroll view: the page's scroll-wheel and key events go to the pager.
+final class BKPageWebViewController: BKViewController {
 
     private enum Constants {
         static let fadeDuration: TimeInterval = 0.25
@@ -101,7 +102,11 @@ final class BKPageWebViewController: UIViewController {
     private var recycled: RecycledWebView?
     private var appearance: BKReaderAppearance
     /// Shown instead of the page when the chapter can't be resolved.
+    #if os(macOS)
+    private let messageLabel = NSTextField(wrappingLabelWithString: "")
+    #else
     private let messageLabel = UILabel()
+    #endif
     private var hasStartedLoading = false
     /// Content offset of this page's column. Any scroll away from it (e.g. selection autoscroll) is undone.
     private var pinnedOffset: CGPoint?
@@ -165,10 +170,16 @@ final class BKPageWebViewController: UIViewController {
 
     // MARK: - Lifecycle
 
+    #if os(macOS)
+    override func loadView() {
+        view = NSView()
+    }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // The page (and so the page curl) covers the whole screen; only the text is inset.
-        view.backgroundColor = appearance.uiBackgroundColor
+        view.bkBackgroundColor = appearance.uiBackgroundColor
 
         let webView = recycled?.webView ?? makeWebView()
         attach(webView)
@@ -178,10 +189,14 @@ final class BKPageWebViewController: UIViewController {
 
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         messageLabel.font = .preferredFont(forTextStyle: .body)
-        messageLabel.adjustsFontForContentSizeCategory = true
         messageLabel.textColor = appearance.uiTextColor
+        #if os(macOS)
+        messageLabel.alignment = .center
+        #else
+        messageLabel.adjustsFontForContentSizeCategory = true
         messageLabel.textAlignment = .center
         messageLabel.numberOfLines = 0
+        #endif
         view.addSubview(messageLabel)
 
         let guide = view.safeAreaLayoutGuide
@@ -199,18 +214,28 @@ final class BKPageWebViewController: UIViewController {
         ])
     }
 
+    #if os(macOS)
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        // Pagination depends on the web view's final size, so only load once it has been laid out.
+        startLoadingIfNeeded()
+    }
+    #else
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // Pagination depends on the web view's final size, so only load once it has been laid out.
         startLoadingIfNeeded()
     }
+    #endif
 
     private func makeWebView() -> BKWebView {
         let config = WKWebViewConfiguration()
         config.allowsAirPlayForMediaPlayback = false
+        #if os(iOS)
         config.allowsInlineMediaPlayback = true
         // Like Books: the selection grows by character, across paragraphs, instead of snapping to whole blocks.
         config.selectionGranularity = .character
+        #endif
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
@@ -222,9 +247,13 @@ final class BKPageWebViewController: UIViewController {
             webView.isInspectable = true
         }
         #endif
+        webView.allowsBackForwardNavigationGestures = false
+        #if os(macOS)
+        // Transparent, like `isOpaque = false` on iOS.
+        webView.setValue(false, forKey: "drawsBackground")
+        #else
         webView.isOpaque = false
         webView.backgroundColor = .clear
-        webView.allowsBackForwardNavigationGestures = false
 
         let scrollView = webView.scrollView
         scrollView.backgroundColor = .clear
@@ -233,6 +262,7 @@ final class BKPageWebViewController: UIViewController {
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
         scrollView.contentInsetAdjustmentBehavior = .never
+        #endif
         return webView
     }
 
@@ -240,8 +270,19 @@ final class BKPageWebViewController: UIViewController {
     private func attach(_ webView: BKWebView) {
         webView.viewModel = BKWebViewModel(router: BKPageRouter(page: self))
         webView.navigationDelegate = self
+        #if os(macOS)
+        // The page never scrolls itself; scrolls and page keys turn pages instead.
+        webView.onScrollWheel = { [weak self] event in
+            self?.parent?.scrollWheel(with: event)
+            return true
+        }
+        webView.onKeyDown = { [weak self] event in
+            (self?.parent as? BKPagedReaderController)?.handlePageKey(event) ?? false
+        }
+        #else
         webView.scrollView.delegate = self
-        webView.alpha = 0
+        #endif
+        webView.bkAlpha = 0
         webView.setLineFocus(enabled: userPreferences.getLineFocus() && readerContext.configuration.showsLineGuide,
                              appearance: appearance,
                              style: userPreferences.getLineFocusStyle(),
@@ -257,7 +298,12 @@ final class BKPageWebViewController: UIViewController {
                                        pageCount: pageCount,
                                        layoutSize: webView.bounds.size)
         webView.navigationDelegate = nil
+        #if os(macOS)
+        webView.onScrollWheel = nil
+        webView.onKeyDown = nil
+        #else
         webView.scrollView.delegate = nil
+        #endif
         webView.removeFromSuperview()
         self.webView = nil
         return recycled
@@ -273,7 +319,12 @@ final class BKPageWebViewController: UIViewController {
         hasStartedLoading = true
 
         guard let chapterURL else {
-            messageLabel.text = String(format: L("Unable to open section %lld."), spineIndex + 1)
+            let message = String(format: L("Unable to open section %lld."), spineIndex + 1)
+            #if os(macOS)
+            messageLabel.stringValue = message
+            #else
+            messageLabel.text = message
+            #endif
             finishLoading(page: 0, count: 1)
             return
         }
@@ -340,7 +391,7 @@ final class BKPageWebViewController: UIViewController {
 
         // Scroll via JS so the offset matches the `innerWidth` used by the coords math, then pin natively.
         let rawOffset = try? await webView.evaluateJavaScriptAsync(JSMethod.scrollToHorizontalPage(page).rawValue)
-        let offsetX = Double(rawOffset ?? "").map { CGFloat($0) } ?? CGFloat(page) * webView.scrollView.bounds.width
+        let offsetX = Double(rawOffset ?? "").map { CGFloat($0) } ?? CGFloat(page) * webView.bounds.width
         pin(to: CGPoint(x: offsetX, y: 0))
 
         // Search targets already loaded them before placing the search mark.
@@ -378,15 +429,15 @@ final class BKPageWebViewController: UIViewController {
         if let size = webView?.bounds.size {
             onAction(.pageLayout(size: size))
         }
-        UIView.animate(withDuration: Constants.fadeDuration) { [weak self] in
-            self?.webView?.alpha = 1
-        }
+        webView?.bkFade(to: 1, duration: Constants.fadeDuration)
         delegate?.pageDidLoad(self)
     }
 
     private func pin(to offset: CGPoint) {
         pinnedOffset = offset
+        #if os(iOS)
         webView?.scrollView.contentOffset = offset
+        #endif
     }
 
     // MARK: - Reader actions
@@ -395,7 +446,7 @@ final class BKPageWebViewController: UIViewController {
     func updateAppearance(_ appearance: BKReaderAppearance) {
         guard appearance != self.appearance else { return }
         self.appearance = appearance
-        view.backgroundColor = appearance.uiBackgroundColor
+        view.bkBackgroundColor = appearance.uiBackgroundColor
         messageLabel.textColor = appearance.uiTextColor
         guard let webView else { return }
         let lineFocusStyle = webView.lineFocus?.style
@@ -486,12 +537,24 @@ extension BKPageWebViewController: WKNavigationDelegate {
 
 // MARK: - UIScrollViewDelegate
 
+#if os(iOS)
 extension BKPageWebViewController: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard let pinnedOffset, scrollView.contentOffset != pinnedOffset else { return }
         scrollView.contentOffset = pinnedOffset
     }
 }
+#else
+extension BKPageWebViewController {
+    /// Whether a highlight or a link is at `point` (window coordinates): it handles the click itself.
+    func hasHighlight(atWindowPoint point: CGPoint) async -> Bool {
+        guard let webView else { return false }
+        let local = webView.convert(point, from: nil)
+        guard webView.bounds.contains(local) else { return false }
+        return await webView.hasHighlight(at: webView.viewportPoint(local))
+    }
+}
+#endif
 
 // MARK: - Router
 

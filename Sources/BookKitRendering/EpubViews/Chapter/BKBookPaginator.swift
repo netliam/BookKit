@@ -138,7 +138,9 @@ final class BKBookPaginator {
     private func runSearch(_ places: [SearchPlace], layout: Layout, appearance: BKReaderAppearance) async {
         let webView = WKWebView(frame: CGRect(origin: .zero, size: layout.pageSize),
                                 configuration: WKWebViewConfiguration())
+        #if os(iOS)
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        #endif
         let loader = BKPageLoader()
         webView.navigationDelegate = loader
 
@@ -177,7 +179,9 @@ final class BKBookPaginator {
     private func run(layout: Layout, appearance: BKReaderAppearance) async {
         let webView = WKWebView(frame: CGRect(origin: .zero, size: layout.pageSize),
                                 configuration: WKWebViewConfiguration())
+        #if os(iOS)
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        #endif
         let loader = BKPageLoader()
         webView.navigationDelegate = loader
 

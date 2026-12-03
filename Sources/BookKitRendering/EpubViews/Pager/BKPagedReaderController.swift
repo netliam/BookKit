@@ -33,7 +33,10 @@ protocol BKPagedReaderNavigating: AnyObject {
 /// container behind the page view controller, so their web views have loaded and paginated by the
 /// time a page turn starts. The transition style can't change after init, so changing it (or any
 /// layout-affecting setting) rebuilds the page view controller at the current reading position.
-final class BKPagedReaderController: UIViewController {
+///
+/// macOS has no `UIPageViewController`: the controller shows the current page itself and swaps it
+/// for its neighbour on a turn (without an animation), with the same preloading and page cache.
+final class BKPagedReaderController: BKViewController {
 
     private enum Constants {
         /// Width of the page-turning tap zones at each edge, as a fraction of the page.
@@ -45,9 +48,18 @@ final class BKPagedReaderController: UIViewController {
     private let readerContext: any BKChapterReaderContextProtocol
     private let onAction: (BKChapterViewAction, URL?) -> Void
 
+    #if os(macOS)
+    /// The page on screen, a child view controller above the preload container.
+    private var shownPage: BKPageWebViewController?
+    /// The trackpad swipe so far, to turn the page once it ends.
+    private var swipeDelta: CGSize = .zero
+    /// When a mouse wheel last turned the page, so one flick doesn't turn many.
+    private var lastWheelTurn: Date = .distantPast
+    #else
     private(set) var pageViewController: UIPageViewController?
+    #endif
     /// Hosts preloaded pages off screen (behind the opaque page view controller) so they lay out and render.
-    private let preloadContainer = UIView()
+    private let preloadContainer = BKView()
     /// Current page plus its preloaded neighbours.
     private var cachedPages: [BKPageWebViewController] = []
     /// Web views from pages that left the cache, reused by the next pages created.
@@ -92,15 +104,103 @@ final class BKPagedReaderController: UIViewController {
     }
 
     var currentPage: BKPageWebViewController? {
+        #if os(macOS)
+        shownPage
+        #else
         pageViewController?.viewControllers?.first as? BKPageWebViewController
+        #endif
     }
 
-    private var backgroundColor: UIColor {
+    /// Pages the page view controller holds (the current one and, for slides, its neighbours).
+    private var hostedPages: [BKPageWebViewController] {
+        #if os(macOS)
+        shownPage.map { [$0] } ?? []
+        #else
+        pageViewController?.children.compactMap { $0 as? BKPageWebViewController } ?? []
+        #endif
+    }
+
+    private var backgroundColor: BKColor {
         appearance.uiBackgroundColor
     }
 
     // MARK: - Lifecycle
 
+    #if os(macOS)
+    override func loadView() {
+        view = NSView()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.bkBackgroundColor = backgroundColor
+        preloadContainer.frame = view.bounds
+        preloadContainer.autoresizingMask = [.width, .height]
+        view.addSubview(preloadContainer)
+
+        let click = NSClickGestureRecognizer(target: self, action: #selector(handleChromeClick(_:)))
+        // Clicks still reach the page, for links, highlights and selection.
+        click.delaysPrimaryMouseButtonEvents = false
+        view.addGestureRecognizer(click)
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        // So the page keys work before anything else (a selection) has taken the keyboard.
+        view.window?.makeFirstResponder(self)
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if !handlePageKey(event) { super.keyDown(with: event) }
+    }
+
+    /// ← → space ⇧space Page Up/Down turn the page, as in Books. Returns whether `event` was one.
+    func handlePageKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let forward: Bool
+        switch event.specialKey {
+        case .rightArrow? where modifiers.isEmpty, .pageDown?: forward = true
+        case .leftArrow? where modifiers.isEmpty, .pageUp?: forward = false
+        default:
+            guard event.charactersIgnoringModifiers == " ", modifiers.isSubset(of: .shift) else { return false }
+            forward = modifiers.isEmpty
+        }
+        turnPage(forward: forward)
+        return true
+    }
+
+    /// A horizontal trackpad swipe turns the page once it ends; a mouse wheel turns one page a flick.
+    override func scrollWheel(with event: NSEvent) {
+        let delta = CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY)
+        if event.phase == [] && event.momentumPhase == [] {
+            let amount = abs(delta.height) > abs(delta.width) ? delta.height : delta.width
+            guard amount != 0, Date().timeIntervalSince(lastWheelTurn) > 0.35 else { return }
+            lastWheelTurn = Date()
+            turnPage(forward: amount < 0)
+            return
+        }
+        if event.phase == .began { swipeDelta = .zero }
+        swipeDelta.width += delta.width
+        swipeDelta.height += delta.height
+        guard event.phase == .ended else { return }
+        guard abs(swipeDelta.width) > max(40, abs(swipeDelta.height)) else { return }
+        // Content follows the fingers: swiping left brings in the next page.
+        turnPage(forward: swipeDelta.width < 0)
+    }
+
+    @objc private func handleChromeClick(_ recognizer: NSClickGestureRecognizer) {
+        let point = recognizer.location(in: view)
+        let windowPoint = recognizer.location(in: nil)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // A click on a highlight opens its menu; it isn't also a page click.
+            if await self.currentPage?.hasHighlight(atWindowPoint: windowPoint) == true { return }
+            self.handlePageTap(at: point)
+        }
+    }
+    #else
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = backgroundColor
@@ -177,6 +277,7 @@ final class BKPagedReaderController: UIViewController {
             self.handlePageTap(at: point)
         }
     }
+    #endif
 
     private func handlePageTap(at point: CGPoint) {
         let x = point.x / max(view.bounds.width, 1)
@@ -195,6 +296,12 @@ final class BKPagedReaderController: UIViewController {
 
     /// Turns the page with the current transition (curl or slide), like a swipe would.
     func turnPage(forward: Bool) {
+        #if os(macOS)
+        guard let current = currentPage,
+              let spec = forward ? spec(after: current) : spec(before: current) else { return }
+        show(dequeuePage(spineIndex: spec.spineIndex, target: spec.target))
+        currentPageDidSettle()
+        #else
         guard !isTurningPage, let pageViewController, let current = currentPage else { return }
         let next = forward
             ? self.pageViewController(pageViewController, viewControllerAfter: current)
@@ -206,10 +313,36 @@ final class BKPagedReaderController: UIViewController {
             self?.isTurningPage = false
             self?.currentPageDidSettle()
         }
+        #endif
     }
 
+    #if os(macOS)
+    /// Puts `page` on screen in place of the page there now.
+    private func show(_ page: BKPageWebViewController) {
+        if let old = shownPage, old !== page {
+            old.view.removeFromSuperview()
+            old.removeFromParent()
+        }
+        if page.parent !== self { addChild(page) }
+        page.view.frame = view.bounds
+        page.view.autoresizingMask = [.width, .height]
+        // Above the preload container (and so hiding the pages loading in it).
+        view.addSubview(page.view)
+        shownPage = page
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        layoutDidChange()
+    }
+    #else
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        layoutDidChange()
+    }
+    #endif
+
+    private func layoutDidChange() {
         let size = view.bounds.size
         guard size.width > 0, size.height > 0, size != lastLayoutSize else { return }
         let isFirstLayout = lastLayoutSize == .zero
@@ -231,13 +364,15 @@ final class BKPagedReaderController: UIViewController {
     func apply(configId: String, appearance: BKReaderAppearance) {
         let appearanceChanged = appearance != self.appearance
         self.appearance = appearance
-        view.backgroundColor = backgroundColor
+        view.bkBackgroundColor = backgroundColor
+        #if os(iOS)
         pageViewController?.view.backgroundColor = backgroundColor
+        #endif
         if configId != self.configId {
             self.configId = configId
             reload()
         } else if appearanceChanged {
-            let hosted = pageViewController?.children.compactMap { $0 as? BKPageWebViewController } ?? []
+            let hosted = hostedPages
             for page in cachedPages + hosted.filter({ page in !cachedPages.contains { $0 === page } }) {
                 page.updateAppearance(appearance)
             }
@@ -251,7 +386,7 @@ final class BKPagedReaderController: UIViewController {
         guard enabled != lineFocusEnabled || style != lineFocusStyle else { return }
         lineFocusEnabled = enabled
         lineFocusStyle = style
-        let hosted = pageViewController?.children.compactMap { $0 as? BKPageWebViewController } ?? []
+        let hosted = hostedPages
         for page in cachedPages + hosted.filter({ page in !cachedPages.contains { $0 === page } }) {
             page.updateLineFocus(enabled: enabled, style: style)
         }
@@ -266,6 +401,7 @@ final class BKPagedReaderController: UIViewController {
         return .coords(coords)
     }
 
+    #if os(iOS)
     private static func transitionStyle(for transition: BKPageTransition) -> UIPageViewController.TransitionStyle {
         switch transition {
         case .curl:
@@ -274,6 +410,7 @@ final class BKPagedReaderController: UIViewController {
             return .scroll
         }
     }
+    #endif
 
     /// Recreates the page view controller at the current reading position.
     private func reload() {
@@ -307,11 +444,19 @@ final class BKPagedReaderController: UIViewController {
             pendingStart = (spineIndex, target)
             return
         }
+        #if os(macOS)
+        if let old = shownPage {
+            old.view.removeFromSuperview()
+            old.removeFromParent()
+            shownPage = nil
+        }
+        #else
         if let old = pageViewController {
             old.willMove(toParent: nil)
             old.view.removeFromSuperview()
             old.removeFromParent()
         }
+        #endif
         if invalidatesLayout {
             cachedPages.forEach(detachFromPreload)
             cachedPages = []
@@ -321,6 +466,11 @@ final class BKPagedReaderController: UIViewController {
             discardCachedPages()
         }
 
+        #if os(macOS)
+        let page = makePage(spineIndex: spineIndex, target: target)
+        cachedPages = [page]
+        show(page)
+        #else
         let style = Self.transitionStyle(for: readerContext.configuration.allowsPageCurl ? userPreferences.getPageTransition() : .slide)
         let pageViewController = UIPageViewController(transitionStyle: style,
                                                       navigationOrientation: .horizontal)
@@ -342,6 +492,7 @@ final class BKPagedReaderController: UIViewController {
         let page = makePage(spineIndex: spineIndex, target: target)
         cachedPages = [page]
         pageViewController.setViewControllers([page], direction: .forward, animated: false)
+        #endif
         onAction(.canTouch(enable: false), page.chapterURL)
         onAction(.spineDidChange(spineIndex: spineIndex), page.chapterURL)
     }
@@ -403,17 +554,29 @@ final class BKPagedReaderController: UIViewController {
     private func attachToPreload(_ page: BKPageWebViewController) {
         addChild(page)
         page.view.frame = preloadContainer.bounds
+        #if os(macOS)
+        page.view.autoresizingMask = [.width, .height]
+        preloadContainer.addSubview(page.view)
+        // Lay out now so the page starts loading at its final size.
+        page.view.layoutSubtreeIfNeeded()
+        #else
         page.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         preloadContainer.addSubview(page.view)
         page.didMove(toParent: self)
         // Lay out now so the page starts loading at its final size.
         page.view.layoutIfNeeded()
+        #endif
     }
 
     private func detachFromPreload(_ page: BKPageWebViewController) {
         // Pages handed to the page view controller are re-parented by it; only release our own.
         guard page.parent === self else { return }
+        #if os(macOS)
+        // The page on screen is a child too, but it isn't in the preload container.
+        guard page !== shownPage else { return }
+        #else
         page.willMove(toParent: nil)
+        #endif
         page.view.removeFromSuperview()
         page.removeFromParent()
     }
@@ -457,7 +620,7 @@ final class BKPagedReaderController: UIViewController {
         }
 
         // Pages the page view controller is still holding (e.g. scroll-style neighbours) stay alive.
-        let hosted = pageViewController?.children.compactMap { $0 as? BKPageWebViewController } ?? []
+        let hosted = hostedPages
         for page in hosted where !keep.contains(where: { $0 === page }) {
             keep.append(page)
         }
@@ -544,6 +707,7 @@ extension BKPagedReaderController: BKPagedReaderNavigating {
 
 // MARK: - UIPageViewControllerDataSource
 
+#if os(iOS)
 extension BKPagedReaderController: UIPageViewControllerDataSource {
     func pageViewController(_ pageViewController: UIPageViewController,
                             viewControllerBefore viewController: UIViewController) -> UIViewController? {
@@ -571,6 +735,7 @@ extension BKPagedReaderController: UIPageViewControllerDelegate {
         currentPageDidSettle()
     }
 }
+#endif
 
 // MARK: - BKPageWebViewControllerDelegate
 
@@ -581,11 +746,13 @@ extension BKPagedReaderController: BKPageWebViewControllerDelegate {
         }
         guard page === currentPage else { return }
         currentPageDidSettle()
+        #if os(iOS)
         // The scroll style caches "no neighbour" answers given while the page was still paginating;
         // setting the same page again makes it ask the data source again.
         if let pageViewController, pageViewController.transitionStyle == .scroll {
             pageViewController.setViewControllers([page], direction: .forward, animated: false)
         }
+        #endif
     }
 
     func page(_ page: BKPageWebViewController, didSave highlight: BKHighlight) {
@@ -610,6 +777,7 @@ extension BKPagedReaderController: BKPageWebViewControllerDelegate {
 
 // MARK: - UIGestureRecognizerDelegate
 
+#if os(iOS)
 extension BKPagedReaderController: UIGestureRecognizerDelegate {
     // The controls tap must not block page turns, text selection, highlight taps or line focus.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -618,13 +786,28 @@ extension BKPagedReaderController: UIGestureRecognizerDelegate {
     }
 }
 
+#endif
+
 // MARK: - SwiftUI
 
-struct BKPagedReaderView: UIViewControllerRepresentable {
+#if os(macOS)
+extension BKPagedReaderView: NSViewControllerRepresentable {
+    func makeNSViewController(context: Context) -> BKPagedReaderController { makeController() }
+    func updateNSViewController(_ controller: BKPagedReaderController, context: Context) { update(controller) }
+}
+#else
+extension BKPagedReaderView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> BKPagedReaderController { makeController() }
+    func updateUIViewController(_ controller: BKPagedReaderController, context: Context) { update(controller) }
+}
+#endif
+
+@MainActor
+struct BKPagedReaderView {
 
     @ObservedObject var viewModel: BKReaderViewModel
 
-    func makeUIViewController(context: Context) -> BKPagedReaderController {
+    func makeController() -> BKPagedReaderController {
         let controller = BKPagedReaderController(
             book: viewModel.currentBook,
             spineIndex: viewModel.currentSelection,
@@ -640,7 +823,7 @@ struct BKPagedReaderView: UIViewControllerRepresentable {
         return controller
     }
 
-    func updateUIViewController(_ controller: BKPagedReaderController, context: Context) {
+    func update(_ controller: BKPagedReaderController) {
         controller.apply(configId: viewModel.pagedConfigId, appearance: viewModel.appearance)
         let lineFocus = viewModel.lineFocusSettings
         controller.applyLineFocus(enabled: lineFocus.enabled, style: lineFocus.style)
