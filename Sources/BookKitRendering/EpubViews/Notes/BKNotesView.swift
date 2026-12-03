@@ -48,9 +48,8 @@ struct BKNotesView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(viewModel.backgroundColor.ignoresSafeArea())
             .navigationTitle(L("Note"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(viewModel.backgroundColor, for: .navigationBar)
-            .toolbarColorScheme(viewModel.isDark ? .dark : .light, for: .navigationBar)
+            .bkInlineNavigationTitle()
+            .bkNavigationBar(background: viewModel.backgroundColor, isDark: viewModel.isDark)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L("Done")) {

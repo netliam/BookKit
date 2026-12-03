@@ -209,7 +209,7 @@ extension BKReaderViewModel {
         NavigationStack {
             BKSearchViewBuilder().build(viewModel: searchViewModel)
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                    ToolbarItem(placement: .bkTrailing) {
                         Button(L("Close"), action: onDone)
                     }
                 }

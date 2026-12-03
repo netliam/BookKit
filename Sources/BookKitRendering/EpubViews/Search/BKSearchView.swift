@@ -49,7 +49,7 @@ struct BKSearchView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .listStyle(.insetGrouped)
+        .bkInsetGroupedList()
         .overlay {
             if viewModel.isSearching && viewModel.sections.isEmpty {
                 ProgressView()
@@ -60,13 +60,13 @@ struct BKSearchView: View {
             }
         }
         .searchable(text: $viewModel.query,
-                    placement: .navigationBarDrawer(displayMode: .always),
+                    placement: .bkAlwaysShown,
                     prompt: L("Search in book"))
         .onChange(of: viewModel.query) { _ in
             viewModel.queryDidChange()
         }
         .navigationTitle(L("Search"))
-        .navigationBarTitleDisplayMode(.inline)
+        .bkInlineNavigationTitle()
     }
 
     /// Context with the match emphasised.

@@ -5,7 +5,7 @@
 //  Created by Liam Smith-Gales on 11/11/26.
 //
 
-import UIKit
+import Foundation
 
 /// What a host app can set when it opens the reader (`BKReaderViewBuilder.build`). Every value has a
 /// default that matches the reader's behavior without a configuration.
@@ -19,19 +19,25 @@ public struct BKReaderConfiguration {
     public var bookId: String?
 
     public var showsSearch = true
+    #if os(macOS)
+    /// Line focus is touch-driven and compiled out on macOS.
+    public var showsLineGuide = false
+    #else
     public var showsLineGuide = true
+    #endif
     /// Rotation lock does nothing on Mac and is ignored on iPad when the window isn't full screen
     /// (the reader also hides it then).
-    public var showsRotationLock = !ProcessInfo.processInfo.isMacCatalystApp
+    public var showsRotationLock = bkIsTouchPlatform
     /// Screen brightness does nothing on Mac.
-    public var showsBrightness = !ProcessInfo.processInfo.isMacCatalystApp
+    public var showsBrightness = bkIsTouchPlatform
     /// When off, pages slide and the Page Turn setting is hidden.
     public var allowsPageCurl = true
 
     /// Closes the reader. `nil` dismisses it (it was pushed or presented); set it when the reader
     /// has a window of its own (e.g. `openWindow` on Mac).
     public var onClose: (@MainActor () -> Void)?
-    /// Opens a web or mail link from the book. `nil` opens it with `UIApplication.open`.
+    /// Opens a web or mail link from the book. `nil` opens it with `UIApplication.open`
+    /// (`NSWorkspace.open` on macOS).
     public var onOpenExternalURL: (@MainActor (URL) -> Void)?
     /// Fonts offered in Customize besides the built-in ones.
     public var fonts: [BKReaderFont] = []
@@ -77,4 +83,13 @@ public struct BKReaderFont: Equatable, Sendable {
         let faces = files.map { "@font-face { font-family: \"\(family)\"; src: url(\"\($0.absoluteString)\"); }" }
         return (faces + ["html body, html body * { font-family: \"\(family)\" !important; }"]).joined(separator: "\n")
     }
+}
+
+/// iPhone and iPad, not a Mac (Catalyst or native), where rotation lock and brightness do nothing.
+private var bkIsTouchPlatform: Bool {
+    #if os(macOS)
+    false
+    #else
+    !ProcessInfo.processInfo.isMacCatalystApp
+    #endif
 }

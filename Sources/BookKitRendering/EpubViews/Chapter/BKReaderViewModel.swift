@@ -20,14 +20,20 @@ final class BKReaderViewModel: ObservableObject {
     @Published var themeColors: [String: BKThemeColors]
     /// Rotation lock (see `BKReaderOrientationLock`); applied when it changes and while the reader is open.
     @Published var rotationLock: Bool {
-        didSet { if rotationLock != oldValue { BKReaderOrientationLock.setLocked(rotationLock, scene: windowScene) } }
+        didSet {
+            #if os(iOS)
+            if rotationLock != oldValue { BKReaderOrientationLock.setLocked(rotationLock, scene: windowScene) }
+            #endif
+        }
     }
     /// The window the reader is in (set by the view), for the rotation lock and brightness. Several
     /// windows can be open on iPad and Mac, so "the first scene" may be another one.
-    weak var windowScene: UIWindowScene? {
+    weak var windowScene: BKWindowScene? {
         didSet {
+            #if os(iOS)
             guard windowScene !== oldValue else { return }
             if rotationLock { BKReaderOrientationLock.setLocked(true, scene: windowScene) }
+            #endif
         }
     }
     let configuration: BKReaderConfiguration
@@ -878,7 +884,15 @@ final class BKReaderViewModel: ObservableObject {
     func openLink(_ url: URL) {
         guard url.isFileURL else {
             if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-                if let open = configuration.onOpenExternalURL { open(url) } else { UIApplication.shared.open(url) }
+                if let open = configuration.onOpenExternalURL {
+                    open(url)
+                } else {
+                    #if os(macOS)
+                    NSWorkspace.shared.open(url)
+                    #else
+                    UIApplication.shared.open(url)
+                    #endif
+                }
             }
             return
         }
@@ -941,15 +955,19 @@ final class BKReaderViewModel: ObservableObject {
     }
 
     func readerDidAppear() {
+        #if os(iOS)
         if rotationLock {
             BKReaderOrientationLock.setLocked(true, scene: windowScene)
         }
+        #endif
     }
 
     func readerDidDisappear() {
         paginator.cancel()
+        #if os(iOS)
         // The lock is for reading; the rest of the app turns freely.
         BKReaderOrientationLock.setLocked(false, scene: windowScene)
+        #endif
     }
 
     func registerChapterViewModel(_ viewModel: BKChapterWebViewModel, for index: Int) {

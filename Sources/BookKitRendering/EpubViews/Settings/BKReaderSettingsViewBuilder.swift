@@ -23,7 +23,7 @@ final class BKReaderSettingsViewBuilder {
                systemIsDark: Bool,
                userPreferences: BKUserPreferencesProtocol,
                configuration: BKReaderConfiguration = BKReaderConfiguration(),
-               windowScene: UIWindowScene? = nil) -> BKReaderSettingsView {
+               windowScene: BKWindowScene? = nil) -> BKReaderSettingsView {
         let viewModel = BKReaderSettingsViewModel(fontSize: fontSize,
                                                   textFont: textFont,
                                                   theme: theme,

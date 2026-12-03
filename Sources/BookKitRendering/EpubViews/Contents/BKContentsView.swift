@@ -95,9 +95,9 @@ struct BKContentsView: View {
             }
             .modifier(BKClearNavigationBackground())
             .navigationTitle(L("Contents"))
-            .navigationBarTitleDisplayMode(.inline)
+            .bkInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
+                ToolbarItem(placement: .bkLeading) {
                     Button {
                         dismiss()
                     } label: {

@@ -56,9 +56,9 @@ struct BKReaderSettingsView: View {
             .scrollBounceBehaviorBasedOnSize()
             .modifier(BKClearNavigationBackground())
             .navigationTitle(L("Themes & Settings"))
-            .navigationBarTitleDisplayMode(.inline)
+            .bkInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
+                ToolbarItem(placement: .bkLeading) {
                     Button {
                         dismiss()
                     } label: {
@@ -271,11 +271,11 @@ struct BKReaderCustomizeView: View {
             Section {
                 ColorPicker(L("Background"), selection: Binding(
                     get: { viewModel.currentAppearance.backgroundColor },
-                    set: { viewModel.setThemeColors(background: UIColor($0)) }
+                    set: { viewModel.setThemeColors(background: BKColor($0)) }
                 ), supportsOpacity: false)
                 ColorPicker(L("Text"), selection: Binding(
                     get: { viewModel.currentAppearance.textColor },
-                    set: { viewModel.setThemeColors(text: UIColor($0)) }
+                    set: { viewModel.setThemeColors(text: BKColor($0)) }
                 ), supportsOpacity: false)
                 Button(L("Reset to Theme Colors"), role: .destructive) {
                     viewModel.resetThemeColors()
@@ -340,7 +340,7 @@ struct BKReaderCustomizeView: View {
         .scrollContentBackground(.hidden)
         .modifier(BKClearNavigationBackground())
         .navigationTitle(L("Customize"))
-        .navigationBarTitleDisplayMode(.inline)
+        .bkInlineNavigationTitle()
     }
 }
 
@@ -369,11 +369,15 @@ extension BKReaderCustomizeView {
 /// Lets the sheet's material show through a NavigationStack, whose container is opaque by default.
 struct BKClearNavigationBackground: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(iOS)
         if #available(iOS 18.0, *) {
             content.containerBackground(.clear, for: .navigation)
         } else {
             content
         }
+        #else
+        content
+        #endif
     }
 }
 
@@ -382,12 +386,18 @@ struct BKClearNavigationBackground: ViewModifier {
 /// Brightness of the screen the reader's window is on.
 @MainActor
 enum BKScreenBrightness {
-    static func value(of scene: UIWindowScene?) -> CGFloat {
+    static func value(of scene: BKWindowScene?) -> CGFloat {
+        #if os(iOS)
         scene?.screen.brightness ?? 0.5
+        #else
+        0.5
+        #endif
     }
 
-    static func set(_ value: CGFloat, on scene: UIWindowScene?) {
+    static func set(_ value: CGFloat, on scene: BKWindowScene?) {
+        #if os(iOS)
         scene?.screen.brightness = value
+        #endif
     }
 }
 

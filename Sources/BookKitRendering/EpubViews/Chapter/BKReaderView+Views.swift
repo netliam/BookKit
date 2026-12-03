@@ -226,7 +226,7 @@ struct BKChromeButtonLabel: View {
 
 private struct BKGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: .circle)
         } else {
             content.background(.ultraThinMaterial, in: Circle())
@@ -234,6 +234,7 @@ private struct BKGlassCircle: ViewModifier {
     }
 }
 
+#if os(iOS)
 /// System share sheet.
 struct BKShareSheet: UIViewControllerRepresentable {
     let items: [Any]
@@ -244,6 +245,69 @@ struct BKShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+#else
+/// The system share menu, opened as the sheet shows. Choosing a service, or Done, closes the sheet.
+struct BKShareSheet: View {
+    let items: [Any]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(L("Share…"))
+                .font(.headline)
+            BKSharingPickerAnchor(items: items) { dismiss() }
+                .frame(width: 1, height: 1)
+            Button(L("Done")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding()
+    }
+}
+
+/// Shows `NSSharingServicePicker` from itself once it's in a window.
+private struct BKSharingPickerAnchor: NSViewRepresentable {
+    let items: [Any]
+    let onDone: () -> Void
+
+    func makeNSView(context: Context) -> AnchorView {
+        AnchorView(items: items, onDone: onDone)
+    }
+
+    func updateNSView(_ view: AnchorView, context: Context) {}
+
+    final class AnchorView: NSView, @MainActor NSSharingServicePickerDelegate {
+        private let items: [Any]
+        private let onDone: () -> Void
+        private var hasShown = false
+
+        init(items: [Any], onDone: @escaping () -> Void) {
+            self.items = items
+            self.onDone = onDone
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, !hasShown else { return }
+            hasShown = true
+            // After the sheet has finished appearing, so the menu has somewhere to point.
+            DispatchQueue.main.async { [self] in
+                let picker = NSSharingServicePicker(items: items)
+                picker.delegate = self
+                picker.show(relativeTo: bounds, of: self, preferredEdge: .minY)
+            }
+        }
+
+        func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker,
+                                  didChoose service: NSSharingService?) {
+            onDone()
+        }
+    }
+}
+#endif
 
 /// Files shared under their book's title rather than their stored name (e.g. `book.pdf`).
 enum BKShareFile {

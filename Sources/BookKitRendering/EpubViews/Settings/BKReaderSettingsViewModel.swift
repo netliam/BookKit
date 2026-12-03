@@ -26,10 +26,14 @@ final class BKReaderSettingsViewModel: ObservableObject {
     let systemIsDark: Bool
     let configuration: BKReaderConfiguration
     /// The reader's window, for brightness and whether rotation lock applies.
-    weak var windowScene: UIWindowScene?
+    weak var windowScene: BKWindowScene?
 
     var showsRotationLock: Bool {
+        #if os(iOS)
         configuration.showsRotationLock && BKReaderOrientationLock.isAvailable(in: windowScene)
+        #else
+        false
+        #endif
     }
     let userPreferences: BKUserPreferencesProtocol
 
@@ -49,7 +53,7 @@ final class BKReaderSettingsViewModel: ObservableObject {
          systemIsDark: Bool,
          userPreferences: BKUserPreferencesProtocol,
          configuration: BKReaderConfiguration = BKReaderConfiguration(),
-         windowScene: UIWindowScene? = nil) {
+         windowScene: BKWindowScene? = nil) {
         self.configuration = configuration
         self.windowScene = windowScene
         self._fontSize = fontSize
@@ -160,7 +164,7 @@ final class BKReaderSettingsViewModel: ObservableObject {
         return isDark ? String(format: L("%@ (Dark)"), selectedTheme.name) : selectedTheme.name
     }
 
-    func setThemeColors(background: UIColor? = nil, text: UIColor? = nil) {
+    func setThemeColors(background: BKColor? = nil, text: BKColor? = nil) {
         let current = currentAppearance
         var colors = BKThemeColors(background: current.background, text: current.text)
         if let background { colors.background = BKReaderAppearance.hex(background) }

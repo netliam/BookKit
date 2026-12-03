@@ -5,6 +5,8 @@
 //  Created by Liam Smith-Gales on 11/11/26.
 //
 
+// Mac windows don't rotate, so macOS has no rotation lock.
+#if os(iOS)
 import UIKit
 
 /// Rotation lock for the reader, like Books' setting.
@@ -56,3 +58,5 @@ public enum BKReaderOrientationLock {
             || window.bounds.size == CGSize(width: scene.screen.bounds.height, height: scene.screen.bounds.width)
     }
 }
+
+#endif
