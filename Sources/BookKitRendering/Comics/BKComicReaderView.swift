@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 16/11/26.
 //
 
+// Comics are iOS-only for now; macOS compiles them out.
+#if os(iOS)
+
 import SwiftUI
 import UIKit
 import BookKitCore
@@ -465,3 +468,5 @@ final class BKComicPageViewController: UIViewController, UIScrollViewDelegate {
         }
     }
 }
+
+#endif

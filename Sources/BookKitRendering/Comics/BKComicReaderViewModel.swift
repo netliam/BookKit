@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 16/11/26.
 //
 
+// Comics are iOS-only for now; macOS compiles them out.
+#if os(iOS)
+
 import ImageIO
 import SwiftUI
 import BookKitCore
@@ -147,3 +150,5 @@ final class BKComicReaderViewModel: ObservableObject {
         return UIImage(cgImage: image)
     }
 }
+
+#endif

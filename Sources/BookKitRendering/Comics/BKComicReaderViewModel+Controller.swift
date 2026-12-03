@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 30/11/26.
 //
 
+// Comics are iOS-only for now; macOS compiles them out.
+#if os(iOS)
+
 import SwiftUI
 import Combine
 import BookKitCore
@@ -89,3 +92,5 @@ extension BKComicReaderViewModel {
         return nil
     }
 }
+
+#endif
