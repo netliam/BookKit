@@ -74,8 +74,28 @@ The library is intentionally **unopinionated about storage and UI**, so it can f
 ### Swift Package Manager
 
 **Requirements:**
-- iOS 16+ or Mac Catalyst 16+
+- iOS 16+, Mac Catalyst 16+ or macOS 14+
 - Xcode 15+
+
+### macOS
+
+BookKit also builds as a native macOS (AppKit) package. On a Mac:
+
+- **EPUB**: the paged reader shows one page (or spread) at a time and turns with ← → space Page Up/Down,
+  a horizontal trackpad swipe, the mouse wheel, or a click near the left or right edge. Pages swap
+  without an animation (no curl or slide). The scrolling (vertical) mode shows the current chapter and
+  moves to the next or previous one when you keep scrolling past its end.
+- **Selection and highlights**: right-click a selection for the reader's menu (highlight colors, note,
+  copy, share, search, Look Up and Translate); click a highlight for its menu. Look Up uses the system
+  dictionary panel, Share the system share menu, Copy the general pasteboard.
+- **PDF**: single pages, or two-up when wide enough; the colors and Search lead the selection's
+  context menu.
+- **Compiled out**: comics (CBZ) — the comic reader types don't exist on macOS; line focus; screen
+  brightness and rotation lock (`BKReaderOrientationLock` doesn't exist, and `windowScene` is always
+  `nil`).
+- The kit's script and stylesheet are put inside each chapter page on macOS, since macOS WebKit
+  only reads files in the chapter's folder. Host fonts (`BKReaderFont.files`) outside that folder
+  don't load there yet.
 
 Add the package (this fork):
 
