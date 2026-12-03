@@ -16,7 +16,7 @@ extension BKWebView {
 
     func handleLinkTapped(_ body: Any) {
         guard let dict = body as? [String: Any], let kind = dict["kind"] as? String else { return }
-        let rect = (dict["rect"] as? String).map { NSCoder.cgRect(for: $0) } ?? .zero
+        let rect = (dict["rect"] as? String).map { bkRect(from: $0) } ?? .zero
         switch kind {
         case "footnote":
             guard let text = dict["text"] as? String, !text.isEmpty else { return }
@@ -31,7 +31,7 @@ extension BKWebView {
             }
         case "image":
             guard let url = (dict["url"] as? String).flatMap(URL.init(string:)), url.isFileURL,
-                  let image = UIImage(contentsOfFile: url.path) else { return }
+                  let image = BKImage(contentsOfFile: url.path) else { return }
             showImage(image, description: dict["alt"] as? String ?? "")
         case "link":
             guard let url = (dict["url"] as? String).flatMap(URL.init(string:)) else { return }
@@ -42,18 +42,32 @@ extension BKWebView {
     }
 
     /// Opens a picture from the book full screen, to zoom into.
-    func showImage(_ image: UIImage, description: String) {
+    func showImage(_ image: BKImage, description: String) {
         guard viewModel.configuration.presentPanel?(.image(image)) != true,
               let presenter = parentViewController else { return }
+        #if os(macOS)
+        presenter.presentAsSheet(BKImageViewerController(image: image, description: description))
+        #else
         presenter.present(BKImageViewerController(image: image, description: description), animated: true)
+        #endif
     }
 
     /// Shows a note in a popover pointing at its reference, like Books.
     func showFootnote(_ text: String, at rect: CGRect) {
-        guard viewModel.configuration.presentPanel?(.footnote(text)) != true,
-              let presenter = parentViewController else { return }
+        guard viewModel.configuration.presentPanel?(.footnote(text)) != true else { return }
         let appearance = readerAppearance
         let content = BKFootnoteView(text: text, appearance: appearance)
+        #if os(macOS)
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: content.frame(width: 360).frame(maxHeight: bounds.height * 0.6))
+        if let appearance {
+            popover.appearance = NSAppearance(named: appearance.hasDarkBackground ? .darkAqua : .aqua)
+        }
+        let source = rect.isEmpty ? CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1) : rect
+        popover.show(relativeTo: source, of: self, preferredEdge: .maxY)
+        #else
+        guard let presenter = parentViewController else { return }
         let controller = UIHostingController(rootView: content)
         controller.view.backgroundColor = appearance?.uiBackgroundColor ?? .systemBackground
         controller.modalPresentationStyle = .popover
@@ -67,9 +81,11 @@ extension BKWebView {
             popover.delegate = BKFootnotePopoverDelegate.shared
         }
         presenter.present(controller, animated: true)
+        #endif
     }
 }
 
+#if os(iOS)
 /// A popover on iPhone too (not a sheet).
 private final class BKFootnotePopoverDelegate: NSObject, UIPopoverPresentationControllerDelegate {
     static let shared = BKFootnotePopoverDelegate()
@@ -79,6 +95,7 @@ private final class BKFootnotePopoverDelegate: NSObject, UIPopoverPresentationCo
         .none
     }
 }
+#endif
 
 /// The text of a footnote, scrolling when it's long.
 struct BKFootnoteView: View {

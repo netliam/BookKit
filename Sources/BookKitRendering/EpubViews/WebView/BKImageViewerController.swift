@@ -5,6 +5,7 @@
 //  Created by Liam Smith-Gales on 11/11/26.
 //
 
+#if os(iOS)
 import UIKit
 
 /// A picture from the book, full screen: pinch or double-tap to zoom, swipe down or Done to close.
@@ -107,3 +108,37 @@ final class BKImageViewerController: UIViewController, UIScrollViewDelegate {
         close()
     }
 }
+#else
+import SwiftUI
+
+/// A picture from the book in a sheet: scales to fit, Done or Escape closes it.
+final class BKImageViewerController: NSHostingController<BKImageViewerView> {
+    init(image: NSImage, description: String) {
+        super.init(rootView: BKImageViewerView(image: image, description: description))
+    }
+
+    @available(*, unavailable)
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
+struct BKImageViewerView: View {
+    let image: NSImage
+    let description: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .trailing) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .accessibilityLabel(description.isEmpty ? L("Image") : description)
+                .frame(minWidth: 320, idealWidth: min(image.size.width, 900),
+                       minHeight: 240, idealHeight: min(image.size.height, 700))
+            // Escape closes it too.
+            Button(L("Done")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding()
+    }
+}
+#endif
