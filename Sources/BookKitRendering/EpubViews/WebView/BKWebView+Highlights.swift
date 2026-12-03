@@ -60,6 +60,7 @@ extension BKWebView {
 
     // MARK: Selection menu (built in BKWebView+HighlightMenu.swift)
 
+    #if os(iOS)
     /// The system's Look Up and Translate commands, without its web search.
     static func lookUpCommands(in menu: UIMenu?) -> [UIMenuElement] {
         (menu?.children ?? []).filter { element in
@@ -67,6 +68,7 @@ extension BKWebView {
             return NSStringFromSelector(command.action).lowercased().contains("search") == false
         }
     }
+    #endif
 
     /// Highlights the selection with `style` and `color` and saves it.
     func highlightSelection(style: BKAnnotationStyle, color: String) {
@@ -138,29 +140,60 @@ extension BKWebView {
     func copySelection() {
         Task { @MainActor [weak self] in
             guard let self, let text = await self.selectedText() else { return }
-            UIPasteboard.general.string = text
+            self.copyToPasteboard(text)
             await self.clearJSSelection()
         }
     }
 
     func lookUpSelection() {
         Task { @MainActor [weak self] in
-            guard let self, let text = await self.selectedText(), let presenter = self.parentViewController else { return }
-            presenter.present(UIReferenceLibraryViewController(term: text), animated: true)
+            guard let self, let text = await self.selectedText() else { return }
+            self.lookUp(text, at: await self.selectionRect())
         }
     }
 
     func shareSelection() {
         Task { @MainActor [weak self] in
-            guard let self, let text = await self.selectedText(), let presenter = self.parentViewController else { return }
+            guard let self, let text = await self.selectedText() else { return }
             let sourceRect = await self.selectionRect() ?? CGRect(x: self.bounds.midX, y: self.bounds.midY, width: 0, height: 0)
             await self.clearJSSelection()
-            let item = self.viewModel.currentBook?.shareText(quoting: text) ?? text
-            let activity = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-            activity.popoverPresentationController?.sourceView = self
-            activity.popoverPresentationController?.sourceRect = sourceRect
-            presenter.present(activity, animated: true)
+            self.share(self.viewModel.currentBook?.shareText(quoting: text) ?? text, from: sourceRect)
         }
+    }
+
+    // MARK: Copy, look up, share
+
+    func copyToPasteboard(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
+
+    /// The dictionary for `text`, which is at `rect` (this view's coordinates) when known.
+    func lookUp(_ text: String, at rect: CGRect?) {
+        #if os(macOS)
+        // The definition panel points at the word, like Look Up in other Mac apps.
+        let rect = rect ?? CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0)
+        showDefinition(for: NSAttributedString(string: text), at: NSPoint(x: rect.minX, y: rect.maxY))
+        #else
+        parentViewController?.present(UIReferenceLibraryViewController(term: text), animated: true)
+        #endif
+    }
+
+    /// The share sheet (iOS) or share menu (macOS) for `text`, pointing at `rect`.
+    func share(_ text: String, from rect: CGRect) {
+        #if os(macOS)
+        NSSharingServicePicker(items: [text]).show(relativeTo: rect, of: self, preferredEdge: .minY)
+        #else
+        guard let presenter = parentViewController else { return }
+        let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        activity.popoverPresentationController?.sourceView = self
+        activity.popoverPresentationController?.sourceRect = rect
+        presenter.present(activity, animated: true)
+        #endif
     }
 
     /// The first rect of the selection, in the web view's coordinates.
@@ -305,19 +338,5 @@ extension BKHighlightStyle {
         case .purple: L("Purple")
         case .underline: L("Underline")
         }
-    }
-}
-
-extension UIColor {
-    /// `#RGB` or `#RRGGBB` (the `#` is optional); `nil` otherwise.
-    convenience init?(hex: String) {
-        var digits = hex.trimmingCharacters(in: .whitespaces)
-        if digits.hasPrefix("#") { digits.removeFirst() }
-        if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
-        self.init(red: CGFloat((value >> 16) & 0xFF) / 255,
-                  green: CGFloat((value >> 8) & 0xFF) / 255,
-                  blue: CGFloat(value & 0xFF) / 255,
-                  alpha: 1)
     }
 }

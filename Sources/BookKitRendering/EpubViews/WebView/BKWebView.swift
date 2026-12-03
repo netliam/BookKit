@@ -8,7 +8,7 @@
 import WebKit
 import BookKitCore
 
-final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDelegate {
+final class BKWebView: WKWebView, WKScriptMessageHandler {
 
     private enum Constants {
         static let highlightTapped  = "highlightTapped"
@@ -21,6 +21,14 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
     var highlightMenu: BKHighlightMenu?
     /// The page's theme, for views shown over it (footnotes). Set with the line focus and theme.
     var readerAppearance: BKReaderAppearance?
+    #if os(macOS)
+    /// Scroll-wheel and trackpad scrolls, for a reader that turns pages with them. Returns whether
+    /// it used the event; otherwise the page scrolls as usual.
+    var onScrollWheel: ((NSEvent) -> Bool)?
+    /// Key presses, for a reader that turns pages with the arrow keys. Returns whether it used the
+    /// event; otherwise WebKit handles it (scrolling, selection).
+    var onKeyDown: ((NSEvent) -> Bool)?
+    #endif
 
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
@@ -69,15 +77,6 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
         }
     }
 
-    // MARK: - UIGestureRecognizerDelegate
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        true
-    }
-
     private func injectMessageHandlers() {
         teardown()
         // WKUserContentController retains its handlers strongly, so registering `self` directly
@@ -106,7 +105,7 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
               let uuid = dict["uuid"] as? String,
               !uuid.isEmpty else { return }
         // The rect comes from getBoundingClientRect, in viewport points: this view's coordinates.
-        let rect = (dict["rect"] as? String).map { NSCoder.cgRect(for: $0) } ?? .zero
+        let rect = (dict["rect"] as? String).map { bkRect(from: $0) } ?? .zero
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -120,6 +119,23 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
 
     // MARK: - Edit menu
 
+    #if os(macOS)
+    /// Swaps WebKit's context menu on a selection for the reader's (see BKWebView+HighlightMenuMac.swift).
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        replaceSelectionMenu(menu)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if onScrollWheel?(event) == true { return }
+        super.scrollWheel(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if onKeyDown?(event) == true { return }
+        super.keyDown(with: event)
+    }
+    #else
     /// Swaps the system edit menu for the Books-style selection menu (see `selectionMenuElements`).
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
@@ -132,6 +148,7 @@ final class BKWebView: WKWebView, WKScriptMessageHandler, UIGestureRecognizerDel
     override var canBecomeFirstResponder: Bool {
         return true
     }
+    #endif
 }
 
 // MARK: - Theme
@@ -178,12 +195,23 @@ extension BKWebView {
                       style: BKLineFocusStyle,
                       textTrailingInset: CGFloat = 0) {
         readerAppearance = appearance
+        #if os(iOS)
         lineFocus?.detach()
         lineFocus = enabled
             ? BKLineFocusController(webView: self, appearance: appearance, style: style, textTrailingInset: textTrailingInset)
             : nil
+        #endif
     }
 }
+
+#if os(macOS)
+extension BKWebView {
+    /// A point in this view as the page sees it (from the top left), for JS hit tests.
+    func viewportPoint(_ point: CGPoint) -> CGPoint {
+        isFlipped ? point : CGPoint(x: point.x, y: bounds.height - point.y)
+    }
+}
+#endif
 
 // MARK: - Weak script message handler
 
@@ -204,11 +232,11 @@ private final class BKWeakScriptMessageHandler: NSObject, WKScriptMessageHandler
 // MARK: - Responder chain helper
 
 extension BKWebView {
-    var parentViewController: UIViewController? {
-        var responder: UIResponder? = self
+    var parentViewController: BKViewController? {
+        var responder: BKResponder? = self
         while let r = responder {
-            if let vc = r as? UIViewController { return vc }
-            responder = r.next
+            if let vc = r as? BKViewController { return vc }
+            responder = r.nextResponder
         }
         return nil
     }

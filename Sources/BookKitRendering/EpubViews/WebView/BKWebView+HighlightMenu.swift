@@ -5,7 +5,7 @@
 //  Created by Liam Smith-Gales on 11/11/26.
 //
 
-import UIKit
+import SwiftUI
 import BookKitCore
 
 extension Notification.Name {
@@ -21,8 +21,9 @@ extension BKHighlight {
     static let notificationKey = "highlight"
 }
 
+#if os(iOS)
 /// The menu for a tapped highlight (see `highlightMenuElements`), shown over it with a
-/// `UIEditMenuInteraction`.
+/// `UIEditMenuInteraction`. (macOS: BKWebView+HighlightMenuMac.swift.)
 @MainActor
 final class BKHighlightMenu: NSObject, @preconcurrency UIEditMenuInteractionDelegate {
 
@@ -48,9 +49,11 @@ final class BKHighlightMenu: NSObject, @preconcurrency UIEditMenuInteractionDele
         rect
     }
 }
+#endif
 
 extension BKWebView {
 
+    #if os(iOS)
     /// Shows the menu for `highlight`, which was tapped at `rect` (this view's coordinates).
     func showHighlightMenu(for highlight: BKHighlight, at rect: CGRect) {
         if let old = highlightMenu {
@@ -77,6 +80,7 @@ extension BKWebView {
             self?.highlightSelection(style: style, color: color)
         } + actionElements(menuConfiguration.selectionActions, highlight: nil, systemLookUp: systemLookUp)
     }
+    #endif
 
     /// The reader's configuration (the default before the view model is set).
     private var readerConfiguration: BKReaderConfiguration {
@@ -103,6 +107,7 @@ extension BKWebView {
 
     // MARK: Styles and colors
 
+    #if os(iOS)
     /// A row with the colors of the current style and each single-color style, then, if other
     /// styles have several colors, a submenu to pick from those.
     private func paletteElements(current: BKHighlight?,
@@ -162,8 +167,9 @@ extension BKWebView {
             : UIMenu(title: L("Style"), image: UIImage(systemName: "textformat"), children: others)
         return [row, UIMenu(options: .displayInline, children: [switcher])]
     }
+    #endif
 
-    private func restyle(_ highlight: BKHighlight, style: BKAnnotationStyle, color: String) {
+    func restyle(_ highlight: BKHighlight, style: BKAnnotationStyle, color: String) {
         guard style != highlight.annotationStyle || color.caseInsensitiveCompare(highlight.color) != .orderedSame else { return }
         viewModel.configuration.defaults.setLastHighlight(style: style, color: color)
         var updated = highlight
@@ -180,6 +186,7 @@ extension BKWebView {
 
     // MARK: Actions
 
+    #if os(iOS)
     /// The actions in order, in sections: Note and Delete stand alone, the others are grouped.
     private func actionElements(_ actions: [BKHighlightAction],
                                 highlight: BKHighlight?,
@@ -214,7 +221,7 @@ extension BKWebView {
             }]
         case .copy:
             return [UIAction(title: L("Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
-                if let highlight { UIPasteboard.general.string = highlight.text } else { self?.copySelection() }
+                if let highlight { self?.copyToPasteboard(highlight.text) } else { self?.copySelection() }
             }]
         case .share:
             return [UIAction(title: L("Share…"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
@@ -230,7 +237,7 @@ extension BKWebView {
             // Translate API); its "Search Web" gives way to searching the book.
             if highlight == nil, !systemLookUp.isEmpty { return systemLookUp }
             return [UIAction(title: L("Look Up"), image: UIImage(systemName: "character.book.closed")) { [weak self] _ in
-                if let highlight { self?.lookUp(highlight.text) } else { self?.lookUpSelection() }
+                if let highlight { self?.lookUp(highlight.text, at: self?.highlightMenu?.rect) } else { self?.lookUpSelection() }
             }]
         case .delete:
             guard let highlight else { return [] }
@@ -245,6 +252,7 @@ extension BKWebView {
             }]
         }
     }
+    #endif
 
     /// Gives a custom action the text and where it is, coords and CFI.
     func run(_ action: BKCustomHighlightAction, on highlight: BKHighlight?) {
@@ -272,11 +280,7 @@ extension BKWebView {
         }
     }
 
-    private func lookUp(_ text: String) {
-        parentViewController?.present(UIReferenceLibraryViewController(term: text), animated: true)
-    }
-
-    private func delete(_ highlight: BKHighlight) {
+    func delete(_ highlight: BKHighlight) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.viewModel.deleteHighlight(uuid: highlight.uuid)
@@ -284,14 +288,9 @@ extension BKWebView {
         }
     }
 
-    private func share(_ highlight: BKHighlight) {
-        guard let presenter = parentViewController else { return }
-        let item = viewModel.currentBook?.shareText(quoting: highlight.text) ?? highlight.text
-        let activity = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = self
-        activity.popoverPresentationController?.sourceRect = highlightMenu?.rect
-            ?? CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0)
-        presenter.present(activity, animated: true)
+    func share(_ highlight: BKHighlight) {
+        share(viewModel.currentBook?.shareText(quoting: highlight.text) ?? highlight.text,
+              from: highlightMenu?.rect ?? CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0))
     }
 }
 
@@ -305,6 +304,7 @@ extension BKHighlightAction {
     }
 }
 
+#if os(iOS)
 extension BKWebView {
     /// Whether a highlight or a link is under `point` (in `view`'s coordinates), in whichever
     /// reader web view is there, so the tap isn't also a page tap.
@@ -317,3 +317,4 @@ extension BKWebView {
         return await webView.hasHighlight(at: view.convert(point, to: webView))
     }
 }
+#endif
