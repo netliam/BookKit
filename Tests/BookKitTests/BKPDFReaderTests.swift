@@ -34,6 +34,9 @@ struct BKPDFLocationTests {
     }
 }
 
+// Serialized with the WebKit suites: run beside them, the main thread is too busy for its timeouts.
+extension WebKitBackedTests {
+
 @MainActor
 @Suite("PDF reader")
 struct BKPDFReaderTests {
@@ -188,6 +191,7 @@ struct BKPDFReaderTests {
         try Data("hello".utf8).write(to: notPDF)
         #expect(BKPDFReaderViewBuilder.build(url: notPDF) == nil)
     }
+}
 }
 
 #endif

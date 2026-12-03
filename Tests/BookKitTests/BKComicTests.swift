@@ -79,6 +79,9 @@ struct BKComicBookTests {
     }
 }
 
+// Serialized with the WebKit suites: run beside them, the main thread is too busy for its timeouts.
+extension WebKitBackedTests {
+
 @MainActor
 @Suite("Comic reader")
 struct BKComicReaderTests {
@@ -115,6 +118,7 @@ struct BKComicReaderTests {
         let image = try #require(await reader.image(page: 0, maxPixelSize: 30))
         #expect(max(image.size.width, image.size.height) <= 30)
     }
+}
 }
 
 #endif
