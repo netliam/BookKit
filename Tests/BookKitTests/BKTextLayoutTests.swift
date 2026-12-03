@@ -56,6 +56,7 @@ struct BKTextLayoutTests {
     }
 }
 
+#if os(iOS)
 /// Rotation lock: the setting and the orientation it locks to.
 @MainActor
 @Suite("Rotation lock")
@@ -85,6 +86,7 @@ struct BKRotationLockTests {
         #expect(BKReaderOrientationLock.supportedOrientations(for: nil) == .all)
     }
 }
+#endif
 
 /// More fonts, and character and word spacing.
 @Suite("Fonts and spacing")
@@ -169,7 +171,7 @@ struct BKThemeColorTests {
             themeColors: Binding(get: { colors }, set: { colors = $0 }),
             systemIsDark: false, userPreferences: preferences)
 
-        settings.setThemeColors(background: UIColor(red: 1, green: 0, blue: 0, alpha: 1))
+        settings.setThemeColors(background: BKColor(red: 1, green: 0, blue: 0, alpha: 1))
         let key = BKThemeColorStore.key(.calm, isDark: false)
         #expect(colors[key]?.background == 0xFF0000)
         #expect(colors[key]?.text == BKReaderTheme.calm.palette(isDark: false).text, "text keeps the theme's")

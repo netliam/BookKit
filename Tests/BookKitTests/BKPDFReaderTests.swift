@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 16/11/26.
 //
 
+// Drives UIKit views; the macOS reader is covered by BKMacReaderTests.
+#if os(iOS)
+
 import Foundation
 import PDFKit
 import Testing
@@ -186,3 +189,5 @@ struct BKPDFReaderTests {
         #expect(BKPDFReaderViewBuilder.build(url: notPDF) == nil)
     }
 }
+
+#endif

@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 11/11/26.
 //
 
+// Drives UIKit views; the macOS reader is covered by BKMacReaderTests.
+#if os(iOS)
+
 import Foundation
 import Testing
 import UIKit
@@ -593,3 +596,5 @@ final class BKMenuWebViewModelMock: BKWebViewModelProtocol {
     func loadHighlights() async -> [BKHighlight] { [] }
     func deleteHighlight(uuid: String) async {}
 }
+
+#endif

@@ -1,0 +1,222 @@
+//
+//  BKMacReaderTests.swift
+//  BookKit
+//
+//  The native macOS reader: an EPUB opens and turns pages, text is selected and highlighted, the
+//  selection menu is built, and a PDF opens.
+//
+
+#if os(macOS)
+
+import AppKit
+import Foundation
+import PDFKit
+import Testing
+import WebKit
+import BookKitCore
+@testable import BookKitRendering
+
+extension WebKitBackedTests {
+
+@MainActor
+@Suite("macOS reader")
+struct BKMacReaderTests {
+
+    private final class ReaderContext: BKChapterReaderContextProtocol {
+        let currentBook: BKEpubBook
+        var saved: [BKHighlight] = []
+        var bookId: String { "mac-book" }
+        init(book: BKEpubBook) { currentBook = book }
+        func consumeInitialJump(for spineIndex: Int, chapterURL: URL) -> BKChapterJump? { nil }
+        func showNote(highlight: BKHighlight) {}
+        func save(highlight: BKHighlight) async { saved.append(highlight) }
+        func deleteHighlight(uuid: String) async {}
+        func highlights(for chapterId: String) async -> [BKHighlight] { saved }
+    }
+
+    /// Chapter 0 spans several pages; chapter 1 fits on one.
+    private func makeBook() throws -> BKEpubBook {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("OEBPS/Text"), withIntermediateDirectories: true)
+        let paragraph = "<p>\(String(repeating: "Call me Ishmael. Some years ago, never mind how long precisely. ", count: 12))</p>"
+        let bodies = [String(repeating: paragraph, count: 20), "<p>Short chapter.</p>"]
+        var manifest: [BKManifestItem] = []
+        var spine: [BKSpineItem] = []
+        for (index, body) in bodies.enumerated() {
+            let href = "Text/c\(index).xhtml"
+            try "<html><head></head><body>\(body)</body></html>"
+                .write(to: root.appendingPathComponent("OEBPS/\(href)"), atomically: true, encoding: .utf8)
+            manifest.append(BKManifestItem(id: "c\(index)", href: href, mediaType: "application/xhtml+xml"))
+            spine.append(BKSpineItem(idref: "c\(index)", linear: true))
+        }
+        return BKEpubBook(packagePath: "OEBPS/content.opf", metadata: BKOPFMetadata(), manifest: manifest,
+                          spine: spine, toc: [], resourcesRoot: root)
+    }
+
+    private func makeReader(book: BKEpubBook, context: ReaderContext) -> (BKPagedReaderController, NSWindow) {
+        let controller = BKPagedReaderController(book: book, spineIndex: 0, coords: nil, configId: "mac",
+                                                 appearance: BKReaderAppearance(theme: .original, isDark: false),
+                                                 userPreferences: BKUserPreferencesMock(),
+                                                 readerContext: context) { _, _ in }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 800),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentViewController = controller
+        window.setContentSize(CGSize(width: 600, height: 800))
+        window.orderFront(nil)
+        controller.view.layoutSubtreeIfNeeded()
+        return (controller, window)
+    }
+
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { throw WaitTimeout() }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+    private struct WaitTimeout: Error {}
+
+    private func webView(of page: BKPageWebViewController) -> BKWebView? {
+        page.view.subviews.compactMap { $0 as? BKWebView }.first
+    }
+
+    private func key(_ specialKey: NSEvent.SpecialKey) -> NSEvent {
+        let characters = String(Character(UnicodeScalar(UInt16(specialKey.rawValue))!))
+        return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                                isARepeat: false, keyCode: 0)!
+    }
+
+    @Test func epubOpensAndTurnsPagesIntoTheNextChapterAndBack() async throws {
+        let (controller, window) = makeReader(book: try makeBook(), context: ReaderContext(book: try makeBook()))
+        defer { window.orderOut(nil) }
+
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+        let pageCount = try #require(first.pageCount)
+        #expect(pageCount > 2, "fixture chapter should span several pages")
+
+        // The right arrow turns the page, as on iOS.
+        #expect(controller.handlePageKey(key(.rightArrow)))
+        let second = try #require(controller.currentPage)
+        try await waitUntil { second.isLoaded }
+        #expect(second !== first)
+        #expect(second.spineIndex == 0 && second.pageIndex == 1)
+
+        for _ in 2..<pageCount {
+            controller.turnPage(forward: true)
+            let page = try #require(controller.currentPage)
+            try await waitUntil { page.isLoaded }
+        }
+        controller.turnPage(forward: true)
+        let nextChapter = try #require(controller.currentPage)
+        try await waitUntil { nextChapter.isLoaded }
+        #expect(nextChapter.spineIndex == 1 && nextChapter.pageIndex == 0)
+
+        controller.turnPage(forward: true)
+        #expect(controller.currentPage === nextChapter, "nothing after the last page of the book")
+
+        #expect(controller.handlePageKey(key(.leftArrow)))
+        let back = try #require(controller.currentPage)
+        try await waitUntil { back.isLoaded }
+        #expect(back.spineIndex == 0 && back.pageIndex == pageCount - 1)
+    }
+
+    @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {
+        let book = try makeBook()
+        let context = ReaderContext(book: book)
+        let (controller, window) = makeReader(book: book, context: context)
+        defer { window.orderOut(nil) }
+        let page = try #require(controller.currentPage)
+        try await waitUntil { page.isLoaded }
+        let webView = try #require(webView(of: page))
+
+        // Select "Ishmael" in the first paragraph.
+        _ = try await webView.evaluateJavaScript("""
+        (function () {
+            var text = document.querySelector('p').firstChild;
+            var start = text.nodeValue.indexOf('Ishmael');
+            var range = document.createRange();
+            range.setStart(text, start); range.setEnd(text, start + 7);
+            getSelection().removeAllRanges(); getSelection().addRange(range);
+            return 'ok';
+        })()
+        """)
+        #expect(await webView.selectedText() == "Ishmael")
+
+        // WebKit's context menu on a selection becomes the reader's.
+        let menu = NSMenu()
+        for identifier in ["WKMenuItemIdentifierLookUp", "WKMenuItemIdentifierCopy", "WKMenuItemIdentifierSearchWeb"] {
+            let item = NSMenuItem(title: identifier, action: nil, keyEquivalent: "")
+            item.identifier = NSUserInterfaceItemIdentifier(identifier)
+            menu.addItem(item)
+        }
+        webView.replaceSelectionMenu(menu)
+        let titles = menu.items.map(\.title)
+        #expect(titles.contains(L("Add Note")))
+        #expect(titles.contains(L("Copy")))
+        #expect(titles.contains("WKMenuItemIdentifierLookUp"), "the system's Look Up is kept")
+        #expect(!titles.contains("WKMenuItemIdentifierSearchWeb"))
+        #expect(menu.items.contains { $0.image != nil && $0.action != nil && $0.title == BKHighlightStyle.yellow.menuTitle })
+
+        webView.highlightSelection(style: .highlight, color: "#C0ED72")
+        try await waitUntil { !context.saved.isEmpty }
+        #expect(context.saved.first?.text == "Ishmael")
+        let drawn = try await webView.evaluateJavaScript("document.querySelectorAll('.highlight-highlight').length") as? Int
+        #expect((drawn ?? 0) > 0)
+    }
+
+    @Test func pdfOpensAndTurnsPages() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("sample.pdf")
+        var box = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let pdf = try #require(CGContext(url as CFURL, mediaBox: &box, nil))
+        for number in 1...3 {
+            pdf.beginPDFPage(nil)
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: pdf, flipped: false)
+            ("Page \(number). The lighthouse keeper wrote in the log." as NSString)
+                .draw(at: CGPoint(x: 20, y: 300), withAttributes: [.font: NSFont.systemFont(ofSize: 14)])
+            pdf.endPDFPage()
+        }
+        pdf.closePDF()
+        NSGraphicsContext.current = nil
+
+        let document = try #require(PDFDocument(url: url))
+        let store = BKJSONReaderStore(directory: directory.appendingPathComponent("store"))
+        let reader = BKPDFReaderViewModel(document: document, fileURL: url,
+                                          bookId: BKPDFReaderViewBuilder.identifier(forPDFAt: url),
+                                          highlightStore: store, positionStore: store,
+                                          menuConfiguration: BKHighlightMenuConfiguration())
+        await reader.load()
+
+        let view = BKPDFView(frame: CGRect(x: 0, y: 0, width: 500, height: 700))
+        view.viewModel = reader
+        view.document = document
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        view.updateLayout()
+        #expect(view.displayMode == .singlePage)
+        #expect(view.currentPage == document.page(at: 0))
+        view.goToNextPage(nil)
+        #expect(view.currentPage == document.page(at: 1))
+
+        // Selection: the context menu starts with the colors, and a color highlights it.
+        let match = try #require(document.findString("lighthouse", withOptions: .caseInsensitive).first)
+        view.setCurrentSelection(match, animate: false)
+        let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 100, y: 100),
+                                                    modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let menu = view.menu(for: event)
+        #expect(menu?.items.first?.title == BKHighlightPalette.books.first?.colors.first?.name)
+        #expect(menu?.items.contains { $0.title == L("Search") } == true)
+        reader.highlight(match, style: .highlight, color: "#C0ED72")
+        #expect(reader.marks.first?.text == "lighthouse")
+    }
+}
+
+}
+
+#endif

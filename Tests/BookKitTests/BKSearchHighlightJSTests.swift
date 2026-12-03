@@ -75,6 +75,7 @@ struct BKSearchHighlightJSTests {
         #expect(page == "-1")
     }
 
+    #if os(iOS)
     private func measureWaitForLayout(inWindow: Bool) async throws -> TimeInterval {
         let webView = try await loadPage(body: "<p>Layout</p>")
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
@@ -104,6 +105,7 @@ struct BKSearchHighlightJSTests {
         #expect(inWindow < 0.35)
         #expect(offWindow < 0.35)
     }
+    #endif
 
     private static func matches(of query: String, in text: String) -> [String] {
         var matches: [String] = []

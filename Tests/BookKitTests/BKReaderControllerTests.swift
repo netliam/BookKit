@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 30/11/26.
 //
 
+// Drives UIKit views; the macOS reader is covered by BKMacReaderTests.
+#if os(iOS)
+
 import Foundation
 import PDFKit
 import Testing
@@ -288,3 +291,5 @@ struct BKReaderControllerTests {
         withExtendedLifetime(window) {}
     }
 }
+
+#endif

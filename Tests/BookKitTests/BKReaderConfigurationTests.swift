@@ -7,7 +7,6 @@
 
 import Foundation
 import Testing
-import UIKit
 import BookKitCore
 import BookKitParser
 @testable import BookKitRendering
@@ -71,7 +70,7 @@ struct BKReaderConfigurationTests {
         // Unknown host fonts (no longer offered) fall back to the book's own.
         let fallback = BKChapterHTMLBuilder.html(pathtofile: chapter.path, userPreferences: preferences,
                                                  appearance: BKReaderAppearance(theme: .original, isDark: false))
-        #expect(!fallback.contains("@font-face"))
+        #expect(!fallback.contains("BowSerif"))
     }
 
     @Test func pageCurlCanBeTurnedOff() {

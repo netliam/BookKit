@@ -5,6 +5,9 @@
 //  Created by Liam Smith-Gales on 11/11/26.
 //
 
+// Drives UIKit views; the macOS reader is covered by BKMacReaderTests.
+#if os(iOS)
+
 import Foundation
 import Testing
 import UIKit
@@ -541,3 +544,5 @@ struct BKPagedReaderControllerTests {
     }
 }
 }
+
+#endif
