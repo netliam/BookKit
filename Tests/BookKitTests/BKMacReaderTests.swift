@@ -137,7 +137,8 @@ struct BKMacReaderTests {
         #expect(back.spineIndex == 0 && back.pageIndex == pageCount - 1)
     }
 
-    /// Handoff #23 and #25: a turn moves one sheet of a stack (or fades); None swaps at once.
+    /// Handoff #23 and #25: a turn moves one sheet of a stack, dimming the page under it (or fades);
+    /// None swaps at once.
     @Test(arguments: [BKPageTransition.slide, .fade, .none])
     func pageTurnsAnimate(_ transition: BKPageTransition) async throws {
         let preferences = BKUserPreferencesMock()
@@ -145,56 +146,91 @@ struct BKMacReaderTests {
         let book = try makeBook()
         let (controller, window) = makeReader(book: book, context: ReaderContext(book: book), preferences: preferences)
         defer { window.orderOut(nil) }
+        let width = controller.view.bounds.width
         let first = try #require(controller.currentPage)
         try await waitUntil { first.isLoaded }
 
         controller.turnPage(forward: true)
         let second = try #require(controller.currentPage)
         #expect(second !== first)
-        // The old page stays on screen while it animates away.
+        // The old page stays on screen while the turn runs.
         #expect((first.view.superview != nil) == (transition != .none))
-        let subviews = controller.view.subviews
         if transition == .slide {
-            // Handoff #25: a stack. Forward, the new page waits under the old one, which lifts off.
+            // Forward: the next page waits under the current one, which lifts off to the left.
+            let subviews = controller.view.subviews
             #expect(subviews.firstIndex(of: second.view)! < subviews.firstIndex(of: first.view)!)
-            #expect(second.view.frame == controller.view.bounds)
-            #expect(first.view.layer?.shadowOpacity == 0.25)
-            // It slides from where it is to past the left edge, shadow and all.
-            let slide = try #require(first.view.layer?.animation(forKey: "bkPageTurn") as? CABasicAnimation)
-            #expect(slide.keyPath == "transform.translation.x")
-            #expect(slide.fromValue as? CGFloat == 0)
-            #expect((slide.toValue as? CGFloat ?? 0) < -controller.view.bounds.width - 12)
-            try await expectPartway(first.view, between: -controller.view.bounds.width, and: 0)
+            #expect(subviews.count == 4, "preload, next page, dim, current page")
+            #expect(translation(of: second.view) == 0)
+            try await expectPartway(first.view, between: -width, and: 0)
+        } else if transition == .fade {
+            try await expectPartway(second.view, keyPath: "opacity", between: 0, and: 1)
         }
         try await waitUntil(timeout: 2) { first.view.superview == nil }
-        #expect(second.view.frame == controller.view.bounds && second.view.alphaValue == 1)
-        #expect(first.view.layer?.shadowOpacity ?? 0 == 0)
+        #expect(controller.view.subviews.count == 2, "preload and the page")
+        #expect(translation(of: second.view) == 0 && second.view.layer?.opacity ?? 1 == 1)
 
-        // Back: the previous page comes in from the right over the current one, which stays still.
+        // Back: the previous page comes in from the left over the current one, which stays still.
         try await waitUntil { first.isLoaded }
         controller.turnPage(forward: false)
         #expect(controller.currentPage === first)
         if transition == .slide {
             let subviews = controller.view.subviews
             #expect(subviews.firstIndex(of: first.view)! > subviews.firstIndex(of: second.view)!)
-            #expect(second.view.frame == controller.view.bounds)
-            #expect(second.view.layer?.animation(forKey: "bkPageTurn") == nil)
-            #expect(first.view.layer?.shadowOpacity == 0.25)
-            let slide = try #require(first.view.layer?.animation(forKey: "bkPageTurn") as? CABasicAnimation)
-            #expect((slide.fromValue as? CGFloat ?? 0) > controller.view.bounds.width + 12)
-            #expect(slide.toValue as? CGFloat == 0)
-            try await expectPartway(first.view, between: 0, and: controller.view.bounds.width)
+            #expect(translation(of: second.view) == 0)
+            try await expectPartway(first.view, between: -width, and: 0)
         }
         try await waitUntil(timeout: 2) { second.view.superview == nil }
-        #expect(first.view.frame == controller.view.bounds && first.view.layer?.shadowOpacity ?? 0 == 0)
-        #expect(first.view.layer?.animation(forKey: "bkPageTurn") == nil)
+        #expect(translation(of: first.view) == 0)
+    }
+
+    /// A trackpad swipe moves the page with the fingers: let go early, it goes back; past a third, it turns.
+    @Test func swipeFollowsTheFingers() async throws {
+        let book = try makeBook()
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book))
+        defer { window.orderOut(nil) }
+        let width = controller.view.bounds.width
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+
+        func swipe(_ phase: CGScrollPhase, _ dx: Int32) throws {
+            let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                          wheel1: 0, wheel2: dx, wheel3: 0))
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            controller.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
+        }
+
+        try swipe(.began, 0)
+        try swipe(.changed, -60)
+        try swipe(.changed, -60)
+        // Following the fingers: the current page is still the first, partway off to the left.
+        #expect(controller.currentPage === first)
+        let moved = translation(of: first.view)
+        #expect(moved < -60 && moved > -width / 3, "translation \(moved)")
+        try swipe(.ended, 0)
+        try await waitUntil(timeout: 2) { controller.view.subviews.count == 2 }
+        #expect(controller.currentPage === first && translation(of: first.view) == 0)
+
+        try swipe(.began, 0)
+        try swipe(.changed, Int32(-width / 2))
+        try swipe(.ended, 0)
+        let second = try #require(controller.currentPage)
+        #expect(second !== first)
+        try await waitUntil(timeout: 2) { first.view.superview == nil }
+        #expect(translation(of: second.view) == 0)
+    }
+
+    private func translation(of view: NSView) -> CGFloat {
+        view.layer?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0
     }
 
     /// Midway through a turn the page is on its way, not at either end (a slide, not a jump or a fade).
-    private func expectPartway(_ view: NSView, between low: CGFloat, and high: CGFloat) async throws {
+    private func expectPartway(_ view: NSView, keyPath: String = "transform.translation.x",
+                               between low: CGFloat, and high: CGFloat) async throws {
         try await Task.sleep(nanoseconds: 100_000_000)
-        let x = view.layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0
-        #expect(x > low + 10 && x < high - 10, "translation \(x)")
+        let value = view.layer?.presentation()?.value(forKeyPath: keyPath) as? CGFloat ?? low
+        let margin = (high - low) / 50
+        #expect(value > low + margin && value < high - margin, "\(keyPath) \(value)")
     }
 
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {

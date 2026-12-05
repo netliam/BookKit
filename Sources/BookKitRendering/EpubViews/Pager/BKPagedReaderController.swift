@@ -41,8 +41,11 @@ final class BKPagedReaderController: BKViewController {
     private enum Constants {
         /// Width of the page-turning tap zones at each edge, as a fraction of the page.
         static let edgeTapFraction: CGFloat = 0.2
-        /// How far a turning page's shadow reaches past its edge (radius plus offset, with room).
-        static let turnShadowReach: CGFloat = 24
+        /// How much the page under a turning sheet is darkened (light themes) or lightened (dark).
+        static let turnDimLight: Float = 0.18
+        static let turnDimDark: Float = 0.12
+        /// A swipe let go past this much of the width finishes the turn; short of it, the page goes back.
+        static let swipeCommitFraction: CGFloat = 0.3
     }
 
     private let book: BKEpubBook
@@ -57,8 +60,14 @@ final class BKPagedReaderController: BKViewController {
     private var swipeDelta: CGSize = .zero
     /// When a mouse wheel last turned the page, so one flick doesn't turn many.
     private var lastWheelTurn: Date = .distantPast
-    /// Counts `show` calls, so an animation that ends after a newer turn leaves that turn's page alone.
-    private var showCount = 0
+    /// The page turn on screen now, if any (following a swipe, or finishing).
+    private var turn: Turn?
+    /// Over the page under a turning sheet, darkening or lightening it.
+    private lazy var turnDim: NSView = {
+        let dim = NSView()
+        dim.wantsLayer = true
+        return dim
+    }()
     #else
     private(set) var pageViewController: UIPageViewController?
     #endif
@@ -175,7 +184,9 @@ final class BKPagedReaderController: BKViewController {
         return true
     }
 
-    /// A horizontal trackpad swipe turns the page once it ends; a mouse wheel turns one page a flick.
+    /// A horizontal trackpad swipe moves the page with the fingers and turns it when let go past
+    /// `swipeCommitFraction` (with no animation set, it turns once the swipe ends); a mouse wheel turns
+    /// one page a flick.
     override func scrollWheel(with event: NSEvent) {
         let delta = CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY)
         if event.phase == [] && event.momentumPhase == [] {
@@ -185,13 +196,31 @@ final class BKPagedReaderController: BKViewController {
             turnPage(forward: amount < 0)
             return
         }
+        // The swipe's momentum after the fingers lift doesn't move the page.
+        guard event.momentumPhase == [] else { return }
         if event.phase == .began { swipeDelta = .zero }
         swipeDelta.width += delta.width
         swipeDelta.height += delta.height
-        guard event.phase == .ended else { return }
-        guard abs(swipeDelta.width) > max(40, abs(swipeDelta.height)) else { return }
         // Content follows the fingers: swiping left brings in the next page.
-        turnPage(forward: swipeDelta.width < 0)
+        let forward = swipeDelta.width < 0
+        if event.phase == .ended || event.phase == .cancelled {
+            if let turn, turn.isFollowingSwipe {
+                endTurn(commit: event.phase == .ended && turn.progress >= Constants.swipeCommitFraction)
+            } else if event.phase == .ended, !turnsAnimate, abs(swipeDelta.width) > max(40, abs(swipeDelta.height)) {
+                turnPage(forward: forward)
+            }
+            return
+        }
+        guard event.phase == .changed, turnsAnimate else { return }
+        if turn?.isFollowingSwipe != true {
+            guard abs(swipeDelta.width) > max(8, abs(swipeDelta.height)),
+                  let current = currentPage,
+                  let spec = forward ? spec(after: current) : spec(before: current) else { return }
+            beginTurn(to: dequeuePage(spineIndex: spec.spineIndex, target: spec.target), forward: forward)
+        }
+        guard let turn else { return }
+        let width = max(view.bounds.width, 1)
+        updateTurn(progress: (turn.forward ? -swipeDelta.width : swipeDelta.width) / width)
     }
 
     @objc private func handleChromeClick(_ recognizer: NSClickGestureRecognizer) {
@@ -301,10 +330,18 @@ final class BKPagedReaderController: BKViewController {
     /// Turns the page with the current transition (curl or slide), like a swipe would.
     func turnPage(forward: Bool) {
         #if os(macOS)
+        // A turn still finishing ends now, so quick key presses keep up.
+        finishTurnNow()
         guard let current = currentPage,
               let spec = forward ? spec(after: current) : spec(before: current) else { return }
-        show(dequeuePage(spineIndex: spec.spineIndex, target: spec.target), turningForward: forward)
-        currentPageDidSettle()
+        let page = dequeuePage(spineIndex: spec.spineIndex, target: spec.target)
+        if turnsAnimate {
+            beginTurn(to: page, forward: forward)
+            endTurn(commit: true)
+        } else {
+            show(page)
+            currentPageDidSettle()
+        }
         #else
         guard !isTurningPage, let pageViewController, let current = currentPage else { return }
         let next = forward
@@ -321,92 +358,189 @@ final class BKPagedReaderController: BKViewController {
     }
 
     #if os(macOS)
-    /// Puts `page` on screen in place of the page there now. A page turn (`turningForward` set) moves
-    /// it like a stack of paper, or fades it in, as the Page Turn setting says; a jump (contents,
-    /// search, a mark) doesn't animate.
-    ///
-    /// Slide moves one sheet: forward, the old page lifts off to the left, showing the new one under
-    /// it; back, the previous page comes in from the right over the current one.
-    private func show(_ page: BKPageWebViewController, turningForward: Bool? = nil) {
+    /// Puts `page` on screen in place of the page there now, at once (a jump from the contents,
+    /// search or a mark, or a turn with no animation).
+    private func show(_ page: BKPageWebViewController) {
+        finishTurnNow()
         let old = shownPage.flatMap { $0 === page ? nil : $0 }
+        place(page)
+        // Above the preload container (and so hiding the pages loading in it).
+        view.addSubview(page.view)
+        shownPage = page
+        old?.view.removeFromSuperview()
         old?.removeFromParent()
+    }
+
+    private func place(_ page: BKPageWebViewController) {
         if page.parent !== self { addChild(page) }
         page.view.wantsLayer = true
-        page.view.layer?.removeAllAnimations()
-        page.view.layer?.shadowOpacity = 0
-        page.view.alphaValue = 1
         page.view.frame = view.bounds
         page.view.autoresizingMask = [.width, .height]
-        shownPage = page
-        showCount += 1
-        let turn = showCount
+        resetTurnState(of: page.view)
+    }
 
-        let transition = userPreferences.getPageTransition()
-        guard let old, let forward = turningForward, transition != .none,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            // Above the preload container (and so hiding the pages loading in it).
-            view.addSubview(page.view)
-            old?.view.removeFromSuperview()
-            return
-        }
-        let moving: NSView
-        switch transition {
-        case .slide where forward:
-            view.addSubview(page.view, positioned: .below, relativeTo: old.view)
-            moving = old.view
-        default:
-            view.addSubview(page.view)
-            moving = page.view
-        }
-        guard let layer = moving.layer else {
-            old.view.removeFromSuperview()
-            return
-        }
-        // Explicit animations: the moving page was just added or uncovered, so an animator() change
-        // in the same pass has no start to animate from (and shows as a quick fade).
-        let animation: CABasicAnimation
-        if transition == .slide {
-            // Past the window edge by the shadow's reach, so nothing is left showing when it's removed.
-            let offscreen = view.bounds.width + Constants.turnShadowReach
-            animation = CABasicAnimation(keyPath: "transform.translation.x")
-            animation.fromValue = forward ? 0 : offscreen
-            animation.toValue = forward ? -offscreen : 0
-            // A soft edge on the side over the stack, so it reads as a sheet lifting off.
-            layer.masksToBounds = false
-            layer.shadowColor = NSColor.black.cgColor
-            layer.shadowOffset = CGSize(width: forward ? 4 : -4, height: 0)
-            layer.shadowRadius = 8
-            layer.shadowOpacity = 0.25
-            layer.shadowPath = CGPath(rect: CGRect(origin: .zero, size: view.bounds.size), transform: nil)
-        } else {
-            animation = CABasicAnimation(keyPath: "opacity")
-            animation.fromValue = 0
-            animation.toValue = 1
-        }
-        animation.duration = 0.25
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        // The old page holds its last frame until it's removed, so it doesn't jump back first.
-        animation.fillMode = .forwards
-        animation.isRemovedOnCompletion = false
-
+    private func resetTurnState(of view: NSView) {
+        guard let layer = view.layer else { return }
         CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self, weak old, weak moving] in
-            guard let self else { return }
-            // After a newer turn, leave it: that turn may be moving this page, and `show` resets a page
-            // whenever it comes back on screen.
-            guard turn == self.showCount else {
-                if let old, old !== self.shownPage { old.view.removeFromSuperview() }
-                return
-            }
-            old?.view.removeFromSuperview()
-            moving?.layer?.removeAnimation(forKey: Self.turnAnimationKey)
-            moving?.layer?.shadowOpacity = 0
-        }
-        layer.add(animation, forKey: Self.turnAnimationKey)
+        CATransaction.setDisableActions(true)
+        layer.removeAllAnimations()
+        layer.transform = CATransform3DIdentity
+        layer.opacity = 1
         CATransaction.commit()
     }
 
-    private static let turnAnimationKey = "bkPageTurn"
+    // MARK: Page turns
+
+    /// A turn between two pages, like a stack of paper. Slide moves one sheet: forward, the current
+    /// page lifts off to the left, uncovering the next; back, the previous page comes in from the left
+    /// over the current one. The page underneath is dimmed while covered. Fade fades the new page in.
+    final class Turn {
+        let page: BKPageWebViewController
+        let old: BKPageWebViewController
+        let forward: Bool
+        let transition: BKPageTransition
+        /// 0 at the old page, 1 at the new.
+        var progress: CGFloat = 0
+        /// Set once the turn is let go: whether it lands on the new page.
+        var commits: Bool?
+        var isFollowingSwipe: Bool { commits == nil }
+
+        init(page: BKPageWebViewController, old: BKPageWebViewController, forward: Bool, transition: BKPageTransition) {
+            self.page = page
+            self.old = old
+            self.forward = forward
+            self.transition = transition
+        }
+
+        /// The page that moves; the other stays still under it.
+        var top: NSView { transition == .slide && forward ? old.view : page.view }
+        var under: NSView { top === page.view ? old.view : page.view }
+    }
+
+    /// Whether turns animate: the Page Turn setting isn't None, and Reduce Motion is off.
+    private var turnsAnimate: Bool {
+        userPreferences.getPageTransition() != .none && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// Lays out a turn to `page` at its start (progress 0); `updateTurn` and `endTurn` move it.
+    func beginTurn(to page: BKPageWebViewController, forward: Bool) {
+        finishTurnNow()
+        guard let old = shownPage, old !== page else { return }
+        let turn = Turn(page: page, old: old, forward: forward,
+                        transition: userPreferences.getPageTransition() == .fade ? .fade : .slide)
+        place(page)
+        if turn.top === page.view {
+            view.addSubview(page.view)
+        } else {
+            view.addSubview(page.view, positioned: .below, relativeTo: old.view)
+        }
+        if turn.transition == .slide {
+            turnDim.frame = view.bounds
+            turnDim.autoresizingMask = [.width, .height]
+            turnDim.layer?.backgroundColor = (appearance.isDark ? NSColor.white : NSColor.black).cgColor
+            view.addSubview(turnDim, positioned: .below, relativeTo: turn.top)
+        }
+        self.turn = turn
+        updateTurn(progress: 0)
+    }
+
+    /// Moves the turn to `progress` (0 at the old page, 1 at the new), as a swipe goes.
+    func updateTurn(progress: CGFloat) {
+        guard let turn else { return }
+        turn.progress = min(max(progress, 0), 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        apply(turnState(turn, at: turn.progress), to: turn)
+        CATransaction.commit()
+    }
+
+    /// Lets the turn go: it finishes on the new page (`commit`) or goes back to the old one.
+    func endTurn(commit: Bool) {
+        guard let turn, turn.commits == nil else { return }
+        turn.commits = commit
+        if commit {
+            shownPage = turn.page
+            turn.old.removeFromParent()
+            currentPageDidSettle()
+        }
+        let target: CGFloat = commit ? 1 : 0
+        // A whole turn takes 0.25 s; a swipe let go partway takes the rest of that.
+        let duration = max(0.1, 0.25 * Double(abs(target - turn.progress)))
+        // From the turn's own state, not the layers': a turn just laid out hasn't been drawn yet.
+        let from = turnState(turn, at: turn.progress)
+        let state = turnState(turn, at: target)
+
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(duration)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        CATransaction.setCompletionBlock { [weak self, weak turn] in
+            guard let self, let turn, self.turn === turn else { return }
+            self.finish(turn)
+        }
+        for (layer, keyPath, fromValue, toValue) in [
+            (turn.top.layer, "transform.translation.x", from.offset as Any, state.offset as Any),
+            (turn.top.layer, "opacity", from.opacity as Any, state.opacity as Any),
+            (turnDim.layer, "opacity", from.dim as Any, state.dim as Any)
+        ] {
+            guard let layer else { continue }
+            let animation = CABasicAnimation(keyPath: keyPath)
+            animation.fromValue = fromValue
+            animation.toValue = toValue
+            layer.add(animation, forKey: "bkTurn.\(keyPath)")
+        }
+        CATransaction.setDisableActions(true)
+        apply(state, to: turn)
+        CATransaction.commit()
+    }
+
+    /// Ends a turn that's still on screen at once, where it was going (back, if still following a swipe).
+    private func finishTurnNow() {
+        guard let turn else { return }
+        if turn.commits == nil { endTurn(commit: false) }
+        finish(turn)
+    }
+
+    private func finish(_ turn: Turn) {
+        self.turn = nil
+        turnDim.removeFromSuperview()
+        if turn.commits == true {
+            turn.old.view.removeFromSuperview()
+            resetTurnState(of: turn.old.view)
+            resetTurnState(of: turn.page.view)
+        } else {
+            resetTurnState(of: turn.old.view)
+            resetTurnState(of: turn.page.view)
+            turn.page.view.removeFromSuperview()
+            turn.page.removeFromParent()
+            attachToPreload(turn.page)
+        }
+    }
+
+    private struct TurnState {
+        let offset: CGFloat
+        let opacity: Float
+        let dim: Float
+    }
+
+    private func turnState(_ turn: Turn, at progress: CGFloat) -> TurnState {
+        let width = view.bounds.width
+        let dimAmount = appearance.isDark ? Constants.turnDimDark : Constants.turnDimLight
+        // How much of the page underneath is covered, from 1 (all) to 0.
+        let covered = Float(turn.forward ? 1 - progress : progress)
+        switch turn.transition {
+        case .fade:
+            return TurnState(offset: 0, opacity: Float(progress), dim: 0)
+        default:
+            let offset = turn.forward ? -progress * width : -(1 - progress) * width
+            return TurnState(offset: offset, opacity: 1, dim: dimAmount * covered)
+        }
+    }
+
+    private func apply(_ state: TurnState, to turn: Turn) {
+        turn.top.layer?.setValue(state.offset, forKeyPath: "transform.translation.x")
+        turn.top.layer?.opacity = state.opacity
+        turnDim.layer?.opacity = state.dim
+    }
 
     override func viewDidLayout() {
         super.viewDidLayout()
@@ -522,6 +656,7 @@ final class BKPagedReaderController: BKViewController {
             return
         }
         #if os(macOS)
+        finishTurnNow()
         if let old = shownPage {
             old.view.removeFromSuperview()
             old.removeFromParent()
