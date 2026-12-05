@@ -299,6 +299,28 @@ struct BKMacReaderTests {
         #expect(value > low + margin && value < high - margin, "\(keyPath) \(value)")
     }
 
+    /// A page stays on its own column: WebKit's own scrolls (a selection dragged past the edge
+    /// autoscrolls) are undone instead of showing half of the next page.
+    @Test func pageStaysOnItsColumn() async throws {
+        let book = try makeBook()
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book))
+        defer { window.orderOut(nil) }
+        let page = try #require(controller.currentPage)
+        try await waitUntil { page.isLoaded }
+        let webView = try #require(webView(of: page))
+        let pinned = try await webView.evaluateJavaScript("scrollX") as? Double
+        #expect(pinned == 0)
+
+        _ = try await webView.evaluateJavaScript("window.scrollBy(250, 0); 0")
+        var x: Double?
+        for _ in 0..<40 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            x = try await webView.evaluateJavaScript("scrollX") as? Double
+            if x == pinned { break }
+        }
+        #expect(x == pinned)
+    }
+
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {
         let book = try makeBook()
         let context = ReaderContext(book: book)

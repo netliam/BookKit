@@ -221,6 +221,19 @@
         return String(offset);
     }
 
+    // A page of the Mac pager shows one column for good, but WebKit still scrolls the document
+    // there (a text selection dragged past the edge autoscrolls it); undo any such scroll.
+    function pinHorizontalScroll(offset) {
+        window.bkPinnedScrollX = offset;
+        document.documentElement.style.scrollbarWidth = 'none';
+        window.scrollTo(offset, 0);
+        return String(offset);
+    }
+    window.addEventListener('scroll', function () {
+        const x = window.bkPinnedScrollX;
+        if (x !== undefined && (window.scrollX !== x || window.scrollY !== 0)) window.scrollTo(x, 0);
+    });
+
     // Resolves once web fonts have loaded and two frames have been laid out, i.e. when measuring
     // pagination or scroll positions is reliable. WebKit pauses animation frames for web views that
     // aren't in a window, so the frame wait gives up after `frameTimeout` ms; `totalTimeout` caps
@@ -1416,6 +1429,7 @@
         getColumnCount,
         getPageFromCoordsHorizontal,
         scrollToHorizontalPage,
+        pinHorizontalScroll,
         scrollToVerticalPage,
         waitForLayout,
         highlightSearchOccurrence,

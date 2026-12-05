@@ -437,6 +437,9 @@ final class BKPageWebViewController: BKViewController {
         pinnedOffset = offset
         #if os(iOS)
         webView?.scrollView.contentOffset = offset
+        #else
+        // No scroll view to watch on macOS; the page undoes stray scrolls itself.
+        _ = webView?.evaluateJavaScript("pinHorizontalScroll(\(offset.x))")
         #endif
     }
 
