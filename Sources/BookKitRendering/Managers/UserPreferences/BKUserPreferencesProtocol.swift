@@ -95,10 +95,7 @@ extension UserDefaults: BKUserPreferencesProtocol {
     }
 
     func getPageTransition() -> BKPageTransition {
-        guard let transition = string(forKey: BKUserPreferences.CacheKey.pageTransition.rawValue) else {
-            return .curl
-        }
-        return BKPageTransition(rawValue: transition) ?? .curl
+        .saved(string(forKey: BKUserPreferences.CacheKey.pageTransition.rawValue))
     }
 
     func getLineFocus() -> Bool {

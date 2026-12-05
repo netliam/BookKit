@@ -82,8 +82,10 @@ The library is intentionally **unopinionated about storage and UI**, so it can f
 BookKit also builds as a native macOS (AppKit) package. On a Mac:
 
 - **EPUB**: the paged reader shows one page (or spread) at a time and turns with ← → space Page Up/Down,
-  a horizontal trackpad swipe, the mouse wheel, or a click near the left or right edge. Pages swap
-  without an animation (no curl or slide). The scrolling (vertical) mode shows the current chapter and
+  a horizontal trackpad swipe, the mouse wheel, or a click near the left or right edge. A turn slides
+  the page (forward moves left) or fades it, as the Page Turn setting says (`BKPageTransition` `.slide`,
+  `.fade` or `.none`; slide by default, also `BKReaderController.pageTransition`). Jumps from the contents,
+  search or a mark, and Reduce Motion, swap at once. The scrolling (vertical) mode shows the current chapter and
   moves to the next or previous one when you keep scrolling past its end.
 - **Selection and highlights**: right-click a selection for the reader's menu (highlight colors, note,
   copy, share, search, Look Up and Translate); click a highlight for its menu. Look Up uses the system

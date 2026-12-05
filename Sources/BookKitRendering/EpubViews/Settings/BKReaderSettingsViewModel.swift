@@ -119,8 +119,17 @@ final class BKReaderSettingsViewModel: ObservableObject {
         orientation = value
     }
 
+    /// The Page Turn picker. On macOS always: `allowsPageCurl` is about curl, which the Mac doesn't offer.
+    var showsPageTransition: Bool {
+        #if os(macOS)
+        true
+        #else
+        configuration.allowsPageCurl
+        #endif
+    }
+
     var selectedTransition: BKPageTransition {
-        BKPageTransition(rawValue: pageTransition) ?? .curl
+        .saved(pageTransition)
     }
 
     func select(_ transition: BKPageTransition) {

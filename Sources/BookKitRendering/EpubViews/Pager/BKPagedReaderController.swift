@@ -299,7 +299,7 @@ final class BKPagedReaderController: BKViewController {
         #if os(macOS)
         guard let current = currentPage,
               let spec = forward ? spec(after: current) : spec(before: current) else { return }
-        show(dequeuePage(spineIndex: spec.spineIndex, target: spec.target))
+        show(dequeuePage(spineIndex: spec.spineIndex, target: spec.target), turningForward: forward)
         currentPageDidSettle()
         #else
         guard !isTurningPage, let pageViewController, let current = currentPage else { return }
@@ -317,18 +317,50 @@ final class BKPagedReaderController: BKViewController {
     }
 
     #if os(macOS)
-    /// Puts `page` on screen in place of the page there now.
-    private func show(_ page: BKPageWebViewController) {
-        if let old = shownPage, old !== page {
-            old.view.removeFromSuperview()
-            old.removeFromParent()
-        }
+    /// Puts `page` on screen in place of the page there now. A page turn (`turningForward` set) slides
+    /// or fades it in, as the Page Turn setting says; a jump (contents, search, a mark) doesn't.
+    private func show(_ page: BKPageWebViewController, turningForward: Bool? = nil) {
+        let old = shownPage.flatMap { $0 === page ? nil : $0 }
+        old?.removeFromParent()
         if page.parent !== self { addChild(page) }
+        page.view.wantsLayer = true
+        page.view.layer?.removeAllAnimations()
+        page.view.alphaValue = 1
         page.view.frame = view.bounds
         page.view.autoresizingMask = [.width, .height]
         // Above the preload container (and so hiding the pages loading in it).
         view.addSubview(page.view)
         shownPage = page
+
+        guard let old else { return }
+        let transition = userPreferences.getPageTransition()
+        guard let forward = turningForward, transition != .none,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            old.view.removeFromSuperview()
+            return
+        }
+        // Forward: the new page comes in from the right and the old one leaves to the left.
+        let shift = (forward ? 1 : -1) * view.bounds.width
+        if transition == .slide {
+            page.view.frame = view.bounds.offsetBy(dx: shift, dy: 0)
+        } else {
+            page.view.alphaValue = 0
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.25
+            context.allowsImplicitAnimation = true
+            if transition == .slide {
+                page.view.animator().frame = view.bounds
+                old.view.animator().frame = view.bounds.offsetBy(dx: -shift, dy: 0)
+            } else {
+                page.view.animator().alphaValue = 1
+            }
+        }, completionHandler: { [weak self, weak old] in
+            // Unless a quick turn back has put it on screen again.
+            guard let old, old !== self?.shownPage else { return }
+            old.view.removeFromSuperview()
+            old.view.frame = self?.view.bounds ?? old.view.frame
+        })
     }
 
     override func viewDidLayout() {
@@ -406,7 +438,7 @@ final class BKPagedReaderController: BKViewController {
         switch transition {
         case .curl:
             return .pageCurl
-        case .slide:
+        case .slide, .fade, .none:
             return .scroll
         }
     }

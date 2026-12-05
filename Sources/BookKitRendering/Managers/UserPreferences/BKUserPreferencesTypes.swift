@@ -275,31 +275,48 @@ enum BKBookrOrientation: String {
 
 /// Page turn animation used by the horizontal (paged) reader.
 public enum BKPageTransition: String, Sendable {
+    /// iOS only.
     case curl
     case slide
+    /// macOS only: the new page fades in over the old.
+    case fade
+    /// macOS only: the new page replaces the old at once.
+    case none
 
     public var name: String {
         switch self {
-        case .curl:
-            L("Curl")
-        case .slide:
-            L("Slide")
+        case .curl: L("Curl")
+        case .slide: L("Slide")
+        case .fade: L("Fade")
+        case .none: L("None")
         }
     }
 
     var iconName: String {
         switch self {
-        case .curl:
-            "book"
-        case .slide:
-            "rectangle.on.rectangle"
+        case .curl: "book"
+        case .slide: "rectangle.on.rectangle"
+        case .fade: "circle.lefthalf.filled"
+        case .none: "rectangle"
         }
     }
 
-    public static let allCases: [BKPageTransition] = [
-        .curl,
-        .slide
-    ]
+    /// The transitions this platform offers.
+    #if os(macOS)
+    public static let allCases: [BKPageTransition] = [.slide, .fade, .none]
+    #else
+    public static let allCases: [BKPageTransition] = [.curl, .slide]
+    #endif
+
+    /// Used until the reader picks one.
+    public static let standard = allCases[0]
+
+    /// A saved value, or the standard one when it's missing or not offered here (curl on macOS).
+    static func saved(_ rawValue: String?) -> BKPageTransition {
+        guard let transition = rawValue.flatMap(BKPageTransition.init(rawValue:)),
+              allCases.contains(transition) else { return standard }
+        return transition
+    }
 }
 
 // MARK: - Text layout

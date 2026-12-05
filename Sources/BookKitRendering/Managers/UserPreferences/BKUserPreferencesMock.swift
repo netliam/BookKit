@@ -17,6 +17,7 @@ final class BKUserPreferencesMock: BKUserPreferencesProtocol {
     var themeColors: [String: BKThemeColors] = [:]
     var lastAnnotationStyle: BKAnnotationStyle?
     var lastHighlightColors: [BKAnnotationStyle: String] = [:]
+    var pageTransition = BKPageTransition.standard
 
     func setValue(key: BKUserPreferences.CacheKey, type: Any) {}
     func getFontSize() -> BKFontSize {
@@ -40,7 +41,7 @@ final class BKUserPreferencesMock: BKUserPreferencesProtocol {
     }
 
     func getPageTransition() -> BKPageTransition {
-        .curl
+        pageTransition
     }
 
     func getLineFocus() -> Bool {

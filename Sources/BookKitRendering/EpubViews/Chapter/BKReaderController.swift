@@ -281,7 +281,7 @@ public final class BKReaderController: ObservableObject {
         set { settingsModel?.setScrolling(newValue) }
     }
     public var pageTransition: BKPageTransition {
-        get { settingsModel?.selectedTransition ?? .curl }
+        get { settingsModel?.selectedTransition ?? .standard }
         set { settingsModel?.select(newValue) }
     }
     /// The fonts the reader offers: the built-in ones, then `BKReaderConfiguration.fonts`.

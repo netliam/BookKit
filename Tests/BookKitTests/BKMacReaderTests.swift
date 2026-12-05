@@ -53,10 +53,25 @@ struct BKMacReaderTests {
                           spine: spine, toc: [], resourcesRoot: root)
     }
 
-    private func makeReader(book: BKEpubBook, context: ReaderContext) -> (BKPagedReaderController, NSWindow) {
+    /// Handoff #24: Done closes the picture sheet (AppKit's sheet ignores SwiftUI's dismiss).
+    @Test func imageViewerCloses() async throws {
+        let host = NSViewController()
+        host.view = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+        let window = NSWindow(contentViewController: host)
+        window.orderFront(nil)
+        defer { window.close() }
+        let viewer = BKImageViewerController(image: NSImage(size: CGSize(width: 10, height: 10)), description: "")
+        host.presentAsSheet(viewer)
+        #expect(host.presentedViewControllers?.count == 1)
+        viewer.rootView.onClose()
+        try await waitUntil(timeout: 5) { host.presentedViewControllers?.isEmpty ?? true }
+    }
+
+    private func makeReader(book: BKEpubBook, context: ReaderContext,
+                            preferences: BKUserPreferencesMock = BKUserPreferencesMock()) -> (BKPagedReaderController, NSWindow) {
         let controller = BKPagedReaderController(book: book, spineIndex: 0, coords: nil, configId: "mac",
                                                  appearance: BKReaderAppearance(theme: .original, isDark: false),
-                                                 userPreferences: BKUserPreferencesMock(),
+                                                 userPreferences: preferences,
                                                  readerContext: context) { _, _ in }
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 800),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -120,6 +135,26 @@ struct BKMacReaderTests {
         let back = try #require(controller.currentPage)
         try await waitUntil { back.isLoaded }
         #expect(back.spineIndex == 0 && back.pageIndex == pageCount - 1)
+    }
+
+    /// Handoff #23: a turn slides (or fades) the old page away; None swaps at once.
+    @Test(arguments: [BKPageTransition.slide, .fade, .none])
+    func pageTurnsAnimate(_ transition: BKPageTransition) async throws {
+        let preferences = BKUserPreferencesMock()
+        preferences.pageTransition = transition
+        let book = try makeBook()
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book), preferences: preferences)
+        defer { window.orderOut(nil) }
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+
+        controller.turnPage(forward: true)
+        let second = try #require(controller.currentPage)
+        #expect(second !== first)
+        // The old page stays on screen while it animates away.
+        #expect((first.view.superview != nil) == (transition != .none))
+        try await waitUntil(timeout: 2) { first.view.superview == nil }
+        #expect(second.view.frame == controller.view.bounds && second.view.alphaValue == 1)
     }
 
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {

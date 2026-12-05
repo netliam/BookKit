@@ -308,7 +308,7 @@ struct BKReaderCustomizeView: View {
                         }
                     }
                 }
-                if !viewModel.isScrolling && viewModel.configuration.allowsPageCurl {
+                if !viewModel.isScrolling && viewModel.showsPageTransition {
                     Picker(L("Page Turn"), selection: Binding(
                         get: { viewModel.selectedTransition },
                         set: { viewModel.select($0) }

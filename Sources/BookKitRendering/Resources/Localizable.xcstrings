@@ -124,6 +124,9 @@
     "Edit Note": {
       "extractionState": "manual"
     },
+    "Fade": {
+      "extractionState": "manual"
+    },
     "Focus": {
       "extractionState": "manual"
     },
@@ -212,6 +215,9 @@
       "extractionState": "manual"
     },
     "No results for “%@”.": {
+      "extractionState": "manual"
+    },
+    "None": {
       "extractionState": "manual"
     },
     "Normal": {
