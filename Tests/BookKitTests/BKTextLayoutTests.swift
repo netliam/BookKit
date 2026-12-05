@@ -110,6 +110,9 @@ struct BKFontsAndSpacingTests {
         let defaults = try #require(UserDefaults(suiteName: "BKFontsAndSpacingTests-\(UUID().uuidString)"))
         defaults.setValue(key: .fontFamily, type: BKFontFamily.iowan.rawValue)
         #expect(defaults.getFontFamily() == .iowan)
+        // Older builds stored the display name.
+        defaults.setValue(key: .fontFamily, type: BKFontFamily.lato.name)
+        #expect(defaults.getFontFamily() == .lato)
         defaults.setValue(key: .fontFamily, type: "no-such-font")
         #expect(defaults.getFontFamily() == .original)
 

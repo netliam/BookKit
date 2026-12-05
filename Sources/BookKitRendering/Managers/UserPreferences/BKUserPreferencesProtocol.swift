@@ -70,7 +70,9 @@ extension UserDefaults: BKUserPreferencesProtocol {
     }
 
     func getFontFamily() -> BKFontFamily {
-        string(forKey: BKUserPreferences.CacheKey.fontFamily.rawValue).flatMap(BKFontFamily.init(rawValue:)) ?? .original
+        guard let stored = string(forKey: BKUserPreferences.CacheKey.fontFamily.rawValue) else { return .original }
+        // Older builds stored the display name rather than the raw value.
+        return BKFontFamily.allCases.first { $0.rawValue == stored || $0.name == stored } ?? .original
     }
 
     func getTheme() -> BKReaderTheme {
