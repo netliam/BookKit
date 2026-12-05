@@ -165,7 +165,7 @@ final class BKBookPaginator {
             // One call per chapter and query: the page of every match at once.
             for (query, places) in Dictionary(grouping: byChapter[spineIndex] ?? [], by: \.query) {
                 let occurrences = places.map(\.occurrence)
-                let script = "searchOccurrencePages(\(Self.jsLiteral(query)), \(occurrences), \(layout.isVertical))"
+                let script = "searchOccurrencePages(\(query.jsLiteral), \(occurrences), \(layout.isVertical))"
                 guard let raw = try? await webView.evaluateJavaScriptAsync(script),
                       let pages = try? JSONDecoder().decode([Int].self, from: Data(raw.utf8)) else { continue }
                 for (place, page) in zip(places, pages) where page >= 0 {
@@ -297,23 +297,17 @@ final class BKBookPaginator {
             let script: String
             switch place {
             case .fragment(let id):
-                script = "getPageForElementId(\(Self.jsLiteral(id)), \(isVertical))"
+                script = "getPageForElementId(\(id.jsLiteral), \(isVertical))"
             case .coords(let coords):
                 script = isVertical
-                    ? "String(Math.max(0, getPageFromCoordsVertical(\(Self.jsLiteral(coords)))))"
-                    : "getPageFromCoordsHorizontal(\(Self.jsLiteral(coords)))"
+                    ? "String(Math.max(0, getPageFromCoordsVertical(\(coords.jsLiteral))))"
+                    : "getPageFromCoordsHorizontal(\(coords.jsLiteral))"
             }
             let raw = try? await webView.evaluateJavaScriptAsync(script)
             if let page = Int(raw ?? ""), page >= 0 {
                 locatedPages[LocatedPlace(spineIndex: spineIndex, locator: place)] = page
             }
         }
-    }
-
-    private static func jsLiteral(_ string: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [string]),
-              let array = String(data: data, encoding: .utf8) else { return "\"\"" }
-        return String(array.dropFirst().dropLast())
     }
 
     private func record(_ count: Int, for spineIndex: Int) {
@@ -332,6 +326,11 @@ final class BKPageLoader: NSObject, WKNavigationDelegate {
             self.continuation = continuation
             webView.loadHTMLString(html, baseURL: baseURL)
         }
+    }
+
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        navigationAction.isAllowedInBook ? .allow : .cancel
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

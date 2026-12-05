@@ -159,17 +159,26 @@ extension WKWebView {
     func applyTheme(_ appearance: BKReaderAppearance) async {
         (self as? BKWebView)?.readerAppearance = appearance
         let css = BKChapterHTMLBuilder.themeCSS(for: appearance)
-        guard let data = try? JSONSerialization.data(withJSONObject: [css]),
-              let array = String(data: data, encoding: .utf8) else { return }
         let id = BKChapterHTMLBuilder.themeStyleId
         _ = try? await evaluateJavaScriptAsync("""
         (function () {
             var style = document.getElementById('\(id)');
             if (!style) { style = document.createElement('style'); style.id = '\(id)'; document.head.appendChild(style); }
-            style.textContent = \(array)[0];
+            style.textContent = \(css.jsLiteral);
             return 'ok';
         })()
         """)
+    }
+}
+
+// MARK: - Navigation
+
+extension WKNavigationAction {
+    /// Whether a book page may load this: only local files and about: frames (blank, srcdoc).
+    /// Links are posted as `linkTapped`, so neither they nor a form or meta refresh navigate away.
+    var isAllowedInBook: Bool {
+        guard navigationType != .linkActivated, let scheme = request.url?.scheme?.lowercased() else { return false }
+        return scheme == "file" || scheme == "about"
     }
 }
 

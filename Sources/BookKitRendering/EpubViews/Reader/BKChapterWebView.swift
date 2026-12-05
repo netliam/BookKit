@@ -143,7 +143,6 @@ struct BKChapterWebView {
             context.coordinator.currentChapterURL = viewModel.chapterURL
             webView.bkFade(to: 0, duration: BKChapterWebView.Constants.fadeDuration)
         }
-        context.coordinator.readAccessURL = viewModel.readAccessURL
     }
 
     func makeCoordinator() -> Coordinator {

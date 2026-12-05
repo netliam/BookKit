@@ -42,6 +42,15 @@ extension UIResponder {
 }
 #endif
 
+extension String {
+    /// The string as a JavaScript string literal (JSON-quoted), for building scripts.
+    var jsLiteral: String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [self]),
+              let array = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return String(array.dropFirst().dropLast())
+    }
+}
+
 extension Color {
     init(bkColor: BKColor) {
         #if os(macOS)

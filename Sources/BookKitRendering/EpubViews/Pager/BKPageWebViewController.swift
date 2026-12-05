@@ -60,15 +60,15 @@ final class BKPageWebViewController: BKViewController {
             case .getHorizontalPageCount:
                 return "getHorizontalPageCount()"
             case .getPageFromCoordsHorizontal(let coords):
-                return "getPageFromCoordsHorizontal(\(coords.jsStringLiteral))"
+                return "getPageFromCoordsHorizontal(\(coords.jsLiteral))"
             case .scrollToHorizontalPage(let page):
                 return "scrollToHorizontalPage(\(page))"
             case .getCoordsFirstNodeOfPageHorizontal(let page):
                 return "getCoordsFirstNodeOfPageHorizontal(\(page))"
             case let .highlightSearchOccurrence(query, occurrence):
-                return "highlightSearchOccurrence(\(query.jsStringLiteral), \(occurrence), false)"
+                return "highlightSearchOccurrence(\(query.jsLiteral), \(occurrence), false)"
             case .getPageForElementId(let id):
-                return "getPageForElementId(\(id.jsStringLiteral), false)"
+                return "getPageForElementId(\(id.jsLiteral), false)"
             }
         }
     }
@@ -79,6 +79,7 @@ final class BKPageWebViewController: BKViewController {
         let webView: BKWebView
         let spineIndex: Int
         let pageCount: Int
+        let columnCount: Int?
         let layoutSize: CGSize
     }
 
@@ -296,6 +297,7 @@ final class BKPageWebViewController: BKViewController {
         let recycled = RecycledWebView(webView: webView,
                                        spineIndex: spineIndex,
                                        pageCount: pageCount,
+                                       columnCount: columnCount,
                                        layoutSize: webView.bounds.size)
         webView.navigationDelegate = nil
         #if os(macOS)
@@ -331,6 +333,8 @@ final class BKPageWebViewController: BKViewController {
         // Same chapter, same size: the DOM is already paginated and highlighted, just move to our page.
         if let recycled, recycled.spineIndex == spineIndex, recycled.layoutSize == webView.bounds.size {
             self.recycled = nil
+            // paginate() is skipped, and it's what counts the columns.
+            columnCount = recycled.columnCount
             Task { [weak self] in
                 await self?.showPage(count: recycled.pageCount, highlightsLoaded: true)
             }
@@ -529,12 +533,7 @@ extension BKPageWebViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        // highlight:// is handled via postMessage (highlightTapped); cancel the fallback navigation.
-        guard let url = navigationAction.request.url, url.scheme != "highlight" else {
-            return .cancel
-        }
-        // Links are posted as `linkTapped`; a page must never navigate away from its chapter.
-        return navigationAction.navigationType == .linkActivated ? .cancel : .allow
+        navigationAction.isAllowedInBook ? .allow : .cancel
     }
 }
 
@@ -635,14 +634,4 @@ private final class BKPageRouter: BKWebViewRouterProtocol {
     var currentSpineIndex: Int { spineIndex }
     var currentBook: BKEpubBook? { page?.currentBook }
     var configuration: BKReaderConfiguration { page?.configuration ?? BKReaderConfiguration() }
-}
-
-private extension String {
-    var jsStringLiteral: String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [self]),
-              let literal = String(data: data, encoding: .utf8) else {
-            return "\"\""
-        }
-        return String(literal.dropFirst().dropLast())
-    }
 }

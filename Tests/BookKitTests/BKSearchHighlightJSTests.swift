@@ -69,6 +69,33 @@ struct BKSearchHighlightJSTests {
         }
     }
 
+    /// A page holding only the tail of a paragraph saves a position near it, not the chapter's start.
+    @Test func aTailOnlyPageKeepsItsPosition() async throws {
+        let short = String(repeating: "<p>Short.</p>", count: 40)
+        let long = "<p>" + String(repeating: "A long closing paragraph that runs over several screens. ", count: 150) + "</p>"
+        let webView = try await loadPage(body: short + long)
+        let raw = try await webView.evaluateJavaScript("""
+        (function () {
+            const last = Math.floor((document.scrollingElement.scrollHeight - 1) / window.innerHeight);
+            const coords = getCoordsFirstNodeOfPageVertical(last);
+            return JSON.stringify([last, getPageFromCoordsVertical(coords)]);
+        })()
+        """) as? String
+        let pages = try JSONDecoder().decode([Int].self, from: Data(try #require(raw).utf8))
+        #expect(pages[0] > 2, "fixture should end on a page holding only the long paragraph's tail")
+        #expect(pages[1] > 0)
+    }
+
+    @Test func markingAMatchClearsThePreviousOne() async throws {
+        let webView = try await loadPage(body: "<p>one match, <b>two</b> match</p>")
+        _ = try await webView.evaluateJavaScript("highlightSearchOccurrence('match', 0, false)")
+        _ = try await webView.evaluateJavaScript("highlightSearchOccurrence('match', 1, false)")
+        #expect(try await webView.evaluateJavaScript("document.querySelectorAll('.highlight_search').length") as? Int == 1)
+        // The first match's text is merged back, as coords expect.
+        #expect(try await webView.evaluateJavaScript("document.querySelector('p').firstChild.nodeValue") as? String
+                == "one match, ")
+    }
+
     @Test func reportsMissingOccurrences() async throws {
         let webView = try await loadPage(body: "<p>one match</p>")
         let page = try await webView.evaluateJavaScript("highlightSearchOccurrence('match', 1, false)") as? String

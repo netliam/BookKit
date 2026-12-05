@@ -104,10 +104,8 @@ extension BKChapterWebViewModel: BKWebViewRouterProtocol {
 
     /// Page (0-based) of this chapter that a saved position falls on, in the scrolling layout.
     func pageIndex(forCoords coords: String) async -> Int? {
-        guard let webView = coordinator?.lazyWebView, !coords.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: [coords]),
-              let literal = String(data: data, encoding: .utf8) else { return nil }
-        let raw = try? await webView.evaluateJavaScriptAsync("String(Math.max(0, getPageFromCoordsVertical(\(literal)[0])))")
+        guard let webView = coordinator?.lazyWebView, !coords.isEmpty else { return nil }
+        let raw = try? await webView.evaluateJavaScriptAsync("String(Math.max(0, getPageFromCoordsVertical(\(coords.jsLiteral))))")
         return Int(raw ?? "")
     }
 }

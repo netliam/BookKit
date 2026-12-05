@@ -22,7 +22,7 @@ extension BKWebView {
         case removeHighlightById(uuid: String)
         case setStyle(uuid: String, cssClass: String, color: String)
         case setNote(uuid: String, hasNote: Bool)
-        case isHighlightAtPoint(CGPoint)
+        case isTappableAtPoint(CGPoint)
 
         var rawValue: String {
             switch self {
@@ -33,28 +33,20 @@ extension BKWebView {
             case .getSelectionString:
                 return "window.getSelection().toString()"
             case let .highlight(cssClass, uuid, color):
-                return "highlightSelectionInPlace(\(jsLiteral(cssClass)),\(jsLiteral(uuid)),\(jsLiteral(color)))"
+                return "highlightSelectionInPlace(\(cssClass.jsLiteral),\(uuid.jsLiteral),\(color.jsLiteral))"
             case .clearSelection:
                 return "window.getSelection().removeAllRanges()"
             case let .highlightCoords(coords, cssClass, uuid, text, color):
-                return "highlightCoords(\(jsLiteral(coords)),\(jsLiteral(cssClass)),\(jsLiteral(uuid)),\(jsLiteral(text)),\(jsLiteral(color)))"
+                return "highlightCoords(\(coords.jsLiteral),\(cssClass.jsLiteral),\(uuid.jsLiteral),\(text.jsLiteral),\(color.jsLiteral))"
             case let .removeHighlightById(uuid):
-                return "removeHighlightById(\(jsLiteral(uuid)))"
+                return "removeHighlightById(\(uuid.jsLiteral))"
             case let .setStyle(uuid, cssClass, color):
-                return "setHighlightStyleById(\(jsLiteral(uuid)),\(jsLiteral(cssClass)),\(jsLiteral(color)))"
+                return "setHighlightStyleById(\(uuid.jsLiteral),\(cssClass.jsLiteral),\(color.jsLiteral))"
             case let .setNote(uuid, hasNote):
-                return "setHighlightNoteById(\(jsLiteral(uuid)),\(hasNote))"
-            case let .isHighlightAtPoint(point):
+                return "setHighlightNoteById(\(uuid.jsLiteral),\(hasNote))"
+            case let .isTappableAtPoint(point):
                 return "isTappableAtPoint(\(Double(point.x)),\(Double(point.y)))"
             }
-        }
-
-        private func jsLiteral(_ str: String) -> String {
-            guard let data = try? JSONSerialization.data(withJSONObject: [str]),
-                  let json = String(data: data, encoding: .utf8) else {
-                return "\"\""
-            }
-            return String(json.dropFirst().dropLast())
         }
     }
 
@@ -264,7 +256,7 @@ extension BKWebView {
     /// Whether a highlight or a link is at `point` (this web view's coordinates): they handle the
     /// tap themselves.
     func hasHighlight(at point: CGPoint) async -> Bool {
-        let result = try? await evaluateJavaScriptAsync(JSMethod.isHighlightAtPoint(point).rawValue)
+        let result = try? await evaluateJavaScriptAsync(JSMethod.isTappableAtPoint(point).rawValue)
         return result == "true"
     }
 

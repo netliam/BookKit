@@ -29,7 +29,6 @@ extension BKChapterWebView {
         case scrollToHorizontalPage(Int)
         case scrollToVerticalPage(Int)
         case getPageForElementId(String, vertical: Bool)
-        case clearTextSelection
 
         var rawValue: String {
             switch self {
@@ -48,19 +47,17 @@ extension BKChapterWebView {
             case .getCoordsFirstNodeOfPageVertical(let page):
                 return "getCoordsFirstNodeOfPageVertical(\(page))"
             case .scrollToCoordsHorizontal(let coords):
-                return "scrollToCoordsHorizontal(\(coords.jsStringLiteral))"
+                return "scrollToCoordsHorizontal(\(coords.jsLiteral))"
             case .scrollToCoordsVertical(let coords):
-                return "scrollToCoordsVertical(\(coords.jsStringLiteral))"
+                return "scrollToCoordsVertical(\(coords.jsLiteral))"
             case let .highlightSearchOccurrence(query, occurrence, vertical):
-                return "highlightSearchOccurrence(\(query.jsStringLiteral), \(occurrence), \(vertical))"
+                return "highlightSearchOccurrence(\(query.jsLiteral), \(occurrence), \(vertical))"
             case .scrollToHorizontalPage(let page):
                 return "scrollToHorizontalPage(\(page))"
             case .scrollToVerticalPage(let page):
                 return "scrollToVerticalPage(\(page))"
             case let .getPageForElementId(id, vertical):
-                return "getPageForElementId(\(id.jsStringLiteral), \(vertical))"
-            case .clearTextSelection:
-                return "clearTextSelection()"
+                return "getPageForElementId(\(id.jsLiteral), \(vertical))"
             }
         }
     }
@@ -68,7 +65,6 @@ extension BKChapterWebView {
     final class Coordinator: NSObject, WKNavigationDelegate {
 
         var currentChapterURL: URL?
-        var readAccessURL: URL?
         weak var lazyWebView: BKWebView?
         /// Theme the loaded chapter is drawn in, to recolor it in place when only colors change.
         var appliedAppearance: BKReaderAppearance?
@@ -85,16 +81,13 @@ extension BKChapterWebView {
         var scrollDelta: CGFloat = 0
         #endif
 
-        let opensExternalLinks: Bool
         let spineIndex: Int
         let userPreferences: BKUserPreferencesProtocol
         let onAction: (BKChapterViewAction) -> Void
 
-        init(opensExternalLinks: Bool = true,
-             spineIndex: Int,
+        init(spineIndex: Int,
              userPreferences: BKUserPreferencesProtocol,
              onAction: @escaping (BKChapterViewAction) -> Void) {
-            self.opensExternalLinks = opensExternalLinks
             self.spineIndex = spineIndex
             self.userPreferences = userPreferences
             self.onAction = onAction
@@ -191,8 +184,9 @@ extension BKChapterWebView {
                 }
 
                 await webView.waitForLayout()
-                await self.restoreInitialPositionIfNeeded(on: webView)
+                // Highlights first: a search mark splits the text, and a highlight over it wouldn't draw.
                 await self.lazyWebView?.loadHighlights()
+                await self.restoreInitialPositionIfNeeded(on: webView)
                 await webView.waitForLayout()
                 await self.reportPosition(of: webView)
                 self.setInteractivity(true, on: webView, animated: true)
@@ -202,16 +196,7 @@ extension BKChapterWebView {
         func webView(_ webView: WKWebView,
                      decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = navigationAction.request.url else {
-                decisionHandler(.cancel); return
-            }
-            // highlight:// is handled via postMessage (highlightTapped); cancel the fallback navigation.
-            if url.scheme == "highlight" {
-                decisionHandler(.cancel)
-                return
-            }
-            // Links are posted as `linkTapped`; the chapter must never navigate away.
-            decisionHandler(navigationAction.navigationType == .linkActivated ? .cancel : .allow)
+            decisionHandler(navigationAction.isAllowedInBook ? .allow : .cancel)
         }
 
         @MainActor
@@ -531,24 +516,5 @@ private extension BKChapterWebView.Coordinator {
         return try? await webView?.evaluateJavaScriptAsync(
             coordsFirstNodeOfPage(zeroBasedPage).rawValue
         ) as? String
-    }
-
-    func removeSelectedText(_ webView: BKWebView?) {
-        Task { @MainActor in
-            _ = try? await webView?.evaluateJavaScriptAsync(
-                BKChapterWebView.JSMethod.clearTextSelection.rawValue
-            )
-        }
-    }
-}
-
-private extension String {
-    var jsStringLiteral: String {
-        guard JSONSerialization.isValidJSONObject([self]),
-              let data = try? JSONSerialization.data(withJSONObject: [self]),
-              let literal = String(data: data, encoding: .utf8) else {
-            return "\"\""
-        }
-        return String(literal.dropFirst().dropLast())
     }
 }

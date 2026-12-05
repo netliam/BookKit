@@ -137,6 +137,21 @@ struct BKMacReaderTests {
         #expect(back.spineIndex == 0 && back.pageIndex == pageCount - 1)
     }
 
+    /// A page that reuses another page's web view (skipping pagination) still knows its columns,
+    /// which spread page labels count.
+    @Test func recycledPagesKnowTheirColumnCount() async throws {
+        let (controller, window) = makeReader(book: try makeBook(), context: ReaderContext(book: try makeBook()))
+        defer { window.orderOut(nil) }
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+        for _ in 1..<(first.pageCount ?? 1) {
+            controller.turnPage(forward: true)
+            let page = try #require(controller.currentPage)
+            try await waitUntil { page.isLoaded }
+            #expect(page.columnCount != nil, "page \(page.pageIndex ?? -1)")
+        }
+    }
+
     /// Handoff #23 and #25: a turn moves one sheet of a stack, dimming the page under it (or fades);
     /// None swaps at once.
     @Test(arguments: [BKPageTransition.slide, .fade, .none])

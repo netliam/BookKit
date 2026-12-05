@@ -29,22 +29,20 @@ enum BKChapterHTMLBuilder {
               var htmlContent = try? String(contentsOfFile: pathtofile, encoding: .utf8) else {
             return ""
         }
-        htmlContent = withoutBookScripts(htmlContent)
+        let nonce = UUID().uuidString
+        htmlContent = withScriptPolicy(withoutBookScripts(htmlContent), nonce: nonce)
 
         // Links resolve against the chapter file (see `linkAction` in EpubUtil.js); the page's base
         // URL is only its folder.
-        let chapterURL = URL(fileURLWithPath: pathtofile).absoluteString
-        let chapterURLLiteral = (try? JSONSerialization.data(withJSONObject: [chapterURL]))
-            .flatMap { String(data: $0, encoding: .utf8) }
-            .map { String($0.dropFirst().dropLast()) } ?? "\"\""
+        let chapterURLLiteral = URL(fileURLWithPath: pathtofile).absoluteString.jsLiteral
         let fontChoice = userPreferences.getFontChoice()
         // A host font: its rules are in the layout style; built-in fonts are classes on <html>.
         let hostFont = fonts.first { $0.storageKey == fontChoice }
         let headInject =
         """
-        <script>window.bkChapterURL = \(chapterURLLiteral); window.bkSpreadMode = "\(userPreferences.getTextLayout().spreadMode.rawValue)";</script>\n
+        <script nonce="\(nonce)">window.bkChapterURL = \(chapterURLLiteral); window.bkSpreadMode = "\(userPreferences.getTextLayout().spreadMode.rawValue)";</script>\n
         \(styleTag(style))\n
-        \(scriptTag(utils))\n
+        \(scriptTag(utils, nonce: nonce))\n
         \(themeStyle(for: appearance))\n
         <style id="\(layoutStyleId)">\(userPreferences.getTextLayout().css)\n\(hostFont?.css ?? "")</style>\n
         <meta name='viewport'
@@ -58,7 +56,7 @@ enum BKChapterHTMLBuilder {
 
         if fixedLayout {
             return fixedLayoutHTML(htmlContent, chapterURLLiteral: chapterURLLiteral,
-                                   scripts: [utils])
+                                   scripts: [utils], nonce: nonce)
         }
 
         htmlContent = htmlContent.replacingOccurrences(of: "</head>", with: headInject)
@@ -77,11 +75,25 @@ enum BKChapterHTMLBuilder {
     static func withoutBookScripts(_ html: String) -> String {
         var html = html.replacingOccurrences(of: #"(?s)<script\b[^>]*/>|<script\b.*?</script\s*>"#, with: "",
                                              options: [.regularExpression, .caseInsensitive])
-        // Only inside tags, so prose like "online=…" is left alone; one handler per pass.
-        let handler = #"(<[a-zA-Z][^>]*?)\son[a-zA-Z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#
-        while html.range(of: handler, options: .regularExpression) != nil {
-            html = html.replacingOccurrences(of: handler, with: "$1", options: .regularExpression)
+        // Only inside tags, so prose like "online=…" is left alone; one handler per pass. A first
+        // pass only: the page's script policy (`withScriptPolicy`) stops whatever gets past it.
+        let handler = #"(<[a-zA-Z][^>]*?)[\s/]on[a-zA-Z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#
+        while html.range(of: handler, options: [.regularExpression, .caseInsensitive]) != nil {
+            html = html.replacingOccurrences(of: handler, with: "$1", options: [.regularExpression, .caseInsensitive])
         }
+        return html
+    }
+
+    /// The page only runs scripts carrying `nonce` (the kit's), whatever book markup gets past
+    /// `withoutBookScripts`. The policy goes first, after any XML declaration and doctype (a meta
+    /// before the doctype would switch the page to quirks mode), so it covers all of the book's
+    /// markup; the HTML parser moves it into `<head>`.
+    static func withScriptPolicy(_ html: String, nonce: String) -> String {
+        let meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-\(nonce)'; object-src 'none'\">"
+        var html = html
+        let prolog = html.range(of: #"^[\s\x{FEFF}]*(<\?xml[^>]*>\s*)?(<!DOCTYPE[^>]*>)?"#,
+                                options: [.regularExpression, .caseInsensitive])
+        html.insert(contentsOf: meta, at: prolog?.upperBound ?? html.startIndex)
         return html
     }
 
@@ -90,11 +102,11 @@ enum BKChapterHTMLBuilder {
     // macOS WebKit only reads files inside the page's base URL (the chapter's folder), so there the
     // kit's script and stylesheet go in the page itself.
 
-    private static func scriptTag(_ url: URL) -> String {
+    private static func scriptTag(_ url: URL, nonce: String) -> String {
         #if os(macOS)
-        "<script type='text/javascript'>\((try? String(contentsOf: url, encoding: .utf8)) ?? "")</script>"
+        "<script nonce=\"\(nonce)\" type='text/javascript'>\((try? String(contentsOf: url, encoding: .utf8)) ?? "")</script>"
         #else
-        "<script type='text/javascript' src=\"\(url)\"></script>"
+        "<script nonce=\"\(nonce)\" type='text/javascript' src=\"\(url)\"></script>"
         #endif
     }
 
@@ -110,15 +122,15 @@ enum BKChapterHTMLBuilder {
 
     /// A fixed-layout page with the reader's scripts and the highlight styles, sized by its own
     /// viewport (see `applyFixedLayout` in EpubUtil.js).
-    private static func fixedLayoutHTML(_ html: String, chapterURLLiteral: String, scripts: [URL]) -> String {
+    private static func fixedLayoutHTML(_ html: String, chapterURLLiteral: String, scripts: [URL], nonce: String) -> String {
         let size = fixedLayoutSize(in: html)
         // The page's viewport would make the web view zoom it; the reader scales it itself.
         var html = html.replacingOccurrences(of: #"name\s*=\s*["']viewport["']"#,
                                              with: "name=\"bk-original-viewport\"",
                                              options: [.regularExpression, .caseInsensitive])
-        let scriptTags = scripts.map(scriptTag).joined(separator: "\n")
+        let scriptTags = scripts.map { scriptTag($0, nonce: nonce) }.joined(separator: "\n")
         let inject = """
-        <script>window.bkChapterURL = \(chapterURLLiteral); window.bkFixedLayout = { width: \(size.width), height: \(size.height) };</script>
+        <script nonce="\(nonce)">window.bkChapterURL = \(chapterURLLiteral); window.bkFixedLayout = { width: \(size.width), height: \(size.height) };</script>
         \(scriptTags)
         <style>\(fixedLayoutCSS)</style>
         <meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no'>
