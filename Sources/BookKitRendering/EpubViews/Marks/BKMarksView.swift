@@ -10,9 +10,14 @@ import BookKitCore
 
 struct BKMarksView: View {
 
-    @ObservedObject var viewModel: BKMarksViewModel
+    @StateObject var viewModel: BKMarksViewModel
     /// The exported highlights while the share sheet is up.
     @State private var shareText: String?
+
+    /// Made once and kept across the parent's redraws, so the loaded list isn't dropped.
+    init(viewModel: @autoclosure @escaping () -> BKMarksViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
+    }
 
     var body: some View {
         List {

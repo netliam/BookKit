@@ -14,13 +14,12 @@ final class BKNotesViewBuilder {
                readerContext: any BKChapterReaderContextProtocol,
                userPreferences: BKUserPreferencesProtocol,
                appearance: BKReaderAppearance) -> BKNotesView {
-        let viewModel = BKNotesViewModel(
+        BKNotesView(viewModel: BKNotesViewModel(
             highlight: highlight,
             readerContext: readerContext,
             userPreferences: userPreferences,
             appearance: appearance
-        )
-        return BKNotesView(viewModel: viewModel)
+        ))
     }
 }
 

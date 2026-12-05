@@ -11,11 +11,12 @@ import SwiftUI
 struct BKNotesView: View {
 
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var viewModel: BKNotesViewModel
+    @StateObject var viewModel: BKNotesViewModel
     @FocusState private var editorFocused: Bool
 
-    init(viewModel: BKNotesViewModel) {
-        self.viewModel = viewModel
+    /// Made once and kept across the parent's redraws, so a typed note isn't reset.
+    init(viewModel: @autoclosure @escaping () -> BKNotesViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     var body: some View {

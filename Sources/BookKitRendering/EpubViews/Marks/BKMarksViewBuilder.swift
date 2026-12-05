@@ -16,14 +16,13 @@ final class BKMarksViewBuilder {
                exportHeading: String? = nil,
                highlightMenu: BKHighlightMenuConfiguration = BKHighlightMenuConfiguration(),
                onSelect: @escaping (BKHighlight) -> Void) -> BKMarksView {
-        let viewModel = BKMarksViewModel(
+        BKMarksView(viewModel: BKMarksViewModel(
             types: types,
             highlightsProvider: highlightsProvider,
             pageNumber: pageNumber,
             exportHeading: exportHeading,
             highlightMenu: highlightMenu,
             onSelect: onSelect
-        )
-        return BKMarksView(viewModel: viewModel)
+        ))
     }
 }
