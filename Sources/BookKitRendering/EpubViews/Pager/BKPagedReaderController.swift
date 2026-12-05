@@ -174,7 +174,7 @@ final class BKPagedReaderController: BKViewController {
         if !handlePageKey(event) { super.keyDown(with: event) }
     }
 
-    /// ← → space ⇧space Page Up/Down turn the page, as in Books. Returns whether `event` was one.
+    /// ← → space ⇧space Page Up/Down turn the page. Returns whether `event` was one.
     func handlePageKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let forward: Bool
@@ -275,7 +275,7 @@ final class BKPagedReaderController: BKViewController {
 
     override var canBecomeFirstResponder: Bool { true }
 
-    /// ← → space ⇧space Page Up/Down turn the page, as in Books on Mac and iPad.
+    /// ← → space ⇧space Page Up/Down turn the page.
     override var keyCommands: [UIKeyCommand]? {
         let keys: [(String, UIKeyModifierFlags, Selector)] = [
             (UIKeyCommand.inputRightArrow, [], #selector(nextPage)),

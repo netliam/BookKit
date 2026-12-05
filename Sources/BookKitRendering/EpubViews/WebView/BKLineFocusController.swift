@@ -11,7 +11,7 @@ import CoreImage
 
 /// How the lines around the focused one are de-emphasized.
 public enum BKLineFocusStyle: String, CaseIterable, Sendable {
-    /// Dims the other lines and outlines the focused one, like the Apple Books line guide.
+    /// Dims the other lines and outlines the focused one.
     case guide
     /// Blurs the other lines (a Gaussian blur of the page, in the theme's own colors).
     case blur
@@ -254,7 +254,7 @@ final class BKLineFocusOverlayView: UIView {
         /// Page-colored margin around the snapshot, so the blur fades out past the text instead of
         /// being cut off at the web view's edge.
         static var blurPadding: CGFloat { blurRadius * 3 }
-        /// The outline extends a little past the text column, like Books.
+        /// The outline extends a little past the text column.
         static let outlineHorizontalOutset: CGFloat = 8
         /// How far the effect extends past the web view, so it covers the page margins too and has no
         /// visible edge. Anything past the screen is simply clipped.

@@ -59,7 +59,7 @@ extension BKReaderViewModel: BKReaderControllerSource {
         hasPagePosition && currentSelection >= bookSpines.count - 1 && currentPage >= totalPages
     }
 
-    /// The pages on screen, each column of a spread being a page, like Books ("388" and "389").
+    /// The pages on screen, each column of a spread being a page ("388" and "389").
     var controllerVisiblePages: BKVisiblePages? {
         guard hasPagePosition else { return nil }
         let columns = isPagedMode ? pagedNavigator?.currentColumnCount ?? totalPages : totalPages

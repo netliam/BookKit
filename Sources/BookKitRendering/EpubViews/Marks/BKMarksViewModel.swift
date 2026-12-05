@@ -11,7 +11,7 @@ import BookKitCore
 @MainActor
 final class BKMarksViewModel: ObservableObject {
 
-    /// Which highlights the list shows, like Books' Highlights filter.
+    /// Which highlights the list shows.
     enum Filter: Hashable {
         case all
         /// Highlights with a note.

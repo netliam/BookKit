@@ -19,7 +19,7 @@ public enum BKAnnotationStyle: String, Codable, Sendable, CaseIterable {
     case strikethrough
 }
 
-/// The kit's own colors (Books'), and the underline. Saved highlights carry a style and a hex
+/// The kit's own colors, and the underline. Saved highlights carry a style and a hex
 /// color instead (`BKHighlight.annotationStyle`, `.color`); these remain as defaults, and to read
 /// highlights saved by older versions, which stored only one of these names.
 public enum BKHighlightStyle: String, Codable, Sendable, CaseIterable {

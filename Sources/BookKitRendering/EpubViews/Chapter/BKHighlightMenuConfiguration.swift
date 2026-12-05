@@ -9,7 +9,7 @@ import Foundation
 import BookKitCore
 
 /// What the menus for selected text and for a tapped highlight offer: the styles and colors to
-/// annotate with, and the actions, in order. The default is the Books-style menu.
+/// annotate with, and the actions, in order.
 ///
 /// ```swift
 /// configuration.highlightMenu.palettes = [
@@ -60,7 +60,7 @@ public struct BKHighlightPalette: Sendable {
         self.init(style: style, colors: colors.map { BKHighlightColor(name: $0.0, hex: $0.1) })
     }
 
-    /// The kit's default: Books' five highlight colors and a red underline.
+    /// The kit's default: five highlight colors and a red underline.
     public static let books: [BKHighlightPalette] = [
         BKHighlightPalette(style: .highlight, colors: [BKHighlightStyle.yellow, .green, .blue, .pink, .purple].map {
             BKHighlightColor(name: $0.menuTitle, hex: $0.color)

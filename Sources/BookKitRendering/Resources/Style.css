@@ -131,7 +131,7 @@ sup {
     vertical-align: super !important;
 }
 
-/* iBooks like */
+/* Links read as text */
 a { text-decoration: none; }
 pre { white-space: pre-wrap; }
 @page { margin: 0 0 !important; }

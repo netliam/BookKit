@@ -9,7 +9,7 @@ import PDFKit
 import SwiftUI
 import BookKitCore
 
-/// Opens PDFs in a Books-style reader: full-screen pages, controls on tap, bookmarks, colored
+/// Opens PDFs in the reader: full-screen pages, controls on tap, bookmarks, colored
 /// highlights, contents (the PDF's outline), search and share.
 public enum BKPDFReaderViewBuilder {
 

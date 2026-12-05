@@ -9,7 +9,7 @@
 #if os(iOS)
 import UIKit
 
-/// Rotation lock for the reader, like Books' setting.
+/// Rotation lock for the reader.
 ///
 /// iOS asks the app delegate which orientations each window allows, so the host app forwards that:
 ///

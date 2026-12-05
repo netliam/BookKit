@@ -50,7 +50,7 @@ struct BKChapterWebView {
         config.allowsAirPlayForMediaPlayback = false
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
-        // Like Books: the selection grows by character, across paragraphs, instead of snapping to whole blocks.
+        // The selection grows by character, across paragraphs, instead of snapping to whole blocks.
         config.selectionGranularity = .character
         #endif
         config.preferences.javaScriptCanOpenWindowsAutomatically = false

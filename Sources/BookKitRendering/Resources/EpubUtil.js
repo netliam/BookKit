@@ -144,7 +144,7 @@
         return String(pageCount);
     }
 
-    // Two columns side by side (a spread, like Books) on a page wide enough for them. By width, not
+    // Two columns side by side (a spread) on a page wide enough for them. By width, not
     // orientation, so iPad and Mac windows switch as they resize. `bkSpreadMode` is BKSpreadMode:
     // "auto" from 800 points, "always" from 500 (an upright iPad), "never".
     const SPREAD_MIN_WIDTH = { auto: 800, always: 500 };
@@ -193,7 +193,7 @@
         return String(Math.max(0, getPageFromCoords(mark)));
     }
 
-    // Pages counting each column of a spread as its own page, like Books: every screen holds
+    // Pages counting each column of a spread as its own page: every screen holds
     // columnsPerPage() columns, but a chapter's last screen may only fill its first.
     // Decided by where the last text or picture ends, so a blank last column isn't a page.
     function getColumnCount() {
@@ -1075,7 +1075,7 @@
         return last ? [last, last.nodeValue.length] : null;
     }
 
-    // Merging (like Books): when the selection overlaps highlights, removes them and widens the
+    // Merging: when the selection overlaps highlights, removes them and widens the
     // selection to cover them too, so the new highlight replaces them. Returns the removed uuids
     // as JSON ('[]' when there are none).
     function expandSelectionOverHighlights() {
@@ -1139,8 +1139,8 @@
         return parts.length ? uuid : null;
     }
 
-    // Draws a note marker in the margin beside the last line of each passage with a note (Books
-    // puts them in the margin). Markers live in a layer on <html>, outside <body>, positioned in
+    // Draws a note marker in the margin beside the last line of each passage with a note.
+    // Markers live in a layer on <html>, outside <body>, positioned in
     // document coordinates; they're redrawn whenever notes or the layout change.
     const NOTE_MARKER_LAYER = 'bk-note-markers';
     const NOTE_MARKER_SIZE = 10;

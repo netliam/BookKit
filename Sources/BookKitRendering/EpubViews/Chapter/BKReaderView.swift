@@ -8,7 +8,7 @@
 import SwiftUI
 import BookKitCore
 
-/// The reader, laid out like Apple Books: pages fill the screen and a few floating controls sit
+/// The reader: pages fill the screen and a few floating controls sit
 /// on top of them (close, pages left, bookmark; progress and a menu at the bottom).
 public struct BKReaderView: View {
 

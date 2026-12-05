@@ -52,7 +52,7 @@ extension BKWebView {
         #endif
     }
 
-    /// Shows a note in a popover pointing at its reference, like Books.
+    /// Shows a note in a popover pointing at its reference.
     func showFootnote(_ text: String, at rect: CGRect) {
         guard viewModel.configuration.presentPanel?(.footnote(text)) != true else { return }
         let appearance = readerAppearance

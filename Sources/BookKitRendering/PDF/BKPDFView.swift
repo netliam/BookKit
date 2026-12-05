@@ -9,7 +9,7 @@ import PDFKit
 import SwiftUI
 import BookKitCore
 
-/// The PDF page view: one page at a time with horizontal paging, the Books-style selection menu
+/// The PDF page view: one page at a time with horizontal paging, the reader's selection menu
 /// (colors first), a menu on tapped highlights, edge taps to turn pages and a center tap for the
 /// reader controls. On macOS: single pages turned with the keys or edge clicks, and the menus are
 /// context menus.

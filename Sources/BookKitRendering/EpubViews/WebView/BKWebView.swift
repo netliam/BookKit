@@ -136,7 +136,7 @@ final class BKWebView: WKWebView, WKScriptMessageHandler {
         super.keyDown(with: event)
     }
     #else
-    /// Swaps the system edit menu for the Books-style selection menu (see `selectionMenuElements`).
+    /// Swaps the system edit menu for the reader's selection menu (see `selectionMenuElements`).
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .context else { return }

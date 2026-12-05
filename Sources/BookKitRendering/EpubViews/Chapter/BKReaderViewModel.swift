@@ -55,7 +55,7 @@ final class BKReaderViewModel: ObservableObject {
 
     @Published var showSettings: Bool = false
 
-    /// Whether the full reader controls are showing. Like Books, they're hidden while reading and
+    /// Whether the full reader controls are showing. They're hidden while reading and
     /// toggled by tapping the page; turning the page hides them again.
     @Published var isChromeVisible: Bool = false
     @Published var showContents: Bool = false

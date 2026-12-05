@@ -16,7 +16,7 @@ import BookKitCore
 import BookKitParser
 @testable import BookKitRendering
 
-/// Highlight styles and the Books-style selection menu.
+/// Highlight styles and the selection menu.
 @Suite("Selection menu")
 struct BKSelectionMenuTests {
 
@@ -524,7 +524,7 @@ extension WebKitBackedTests {
     }
 }
 
-/// Add Note highlights in the last color used, like Books, instead of always underlining.
+/// Add Note highlights in the last color used, instead of always underlining.
 @Suite("Note colors", .serialized)
 struct BKNoteColorTests {
 

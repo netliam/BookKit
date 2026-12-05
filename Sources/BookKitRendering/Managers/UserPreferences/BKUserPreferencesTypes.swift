@@ -49,7 +49,7 @@ enum BKFontFamily: String {
     case lato
     case lora
     case raleway
-    // Fonts that come with iOS, as Books offers.
+    // Fonts that come with iOS.
     case athelas
     case charter
     case georgia
@@ -127,7 +127,7 @@ enum BKFontFamily: String {
 
 // MARK: - BKReaderTheme
 
-/// Reading themes, modelled on Apple Books. Each has a light and a dark palette; which one is used
+/// Reading themes. Each has a light and a dark palette; which one is used
 /// depends on `BKReaderAppearance` (the "match system dark mode" setting and the system appearance).
 public enum BKReaderTheme: String, CaseIterable, Sendable {
     case original
@@ -171,7 +171,7 @@ public enum BKReaderTheme: String, CaseIterable, Sendable {
     }
 }
 
-/// A theme palette the reader changed in Customize (Books' custom theme colors), as 0xRRGGBB.
+/// A theme palette the reader changed in Customize, as 0xRRGGBB.
 struct BKThemeColors: Codable, Equatable, Sendable {
     var background: UInt32
     var text: UInt32
@@ -321,7 +321,7 @@ public enum BKPageTransition: String, Sendable {
 
 // MARK: - Text layout
 
-/// Line spacing, a setting in Books' Customize. `original` keeps the book's own.
+/// Line spacing, a setting in Customize. `original` keeps the book's own.
 /// A trackpad swipe turning the page on macOS: it turns once let go past `threshold` of the page width.
 enum BKSwipeTurn {
     static let defaultThreshold = 0.3

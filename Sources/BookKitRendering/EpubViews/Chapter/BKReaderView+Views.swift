@@ -13,7 +13,7 @@ extension BKReaderView {
 
     private var controls: BKReaderControls { viewModel.configuration.controls }
 
-    /// Full controls when shown; otherwise just the chapter title, like Books while reading.
+    /// Full controls when shown; otherwise just the chapter title, while reading.
     var topChrome: some View {
         ZStack {
             Text(viewModel.readingTitle)
@@ -109,8 +109,8 @@ extension View {
     }
 }
 
-/// The ⋯ menu: its items in order, with Line Guide and Share side by side when next to each other,
-/// like Books. Shared by the EPUB, PDF and comic readers.
+/// The ⋯ menu: its items in order, with Line Guide and Share side by side when next to each other.
+/// Shared by the EPUB, PDF and comic readers.
 struct BKReaderMenu: View {
     let items: [BKReaderMenuItem]
     let shows: (BKReaderMenuItem) -> Bool
@@ -329,7 +329,7 @@ enum BKShareFile {
 
 // MARK: - Progress scrubber
 
-/// Books-style progress scrubber: drag to any page of the book, with the chapter and page shown
+/// Progress scrubber: drag to any page of the book, with the chapter and page shown
 /// above the slider while dragging; the page opens when the slider is released.
 struct BKProgressScrubber: View {
 

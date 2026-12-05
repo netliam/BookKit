@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// Books-style note editor: the quoted passage above a text editor that opens with the keyboard up.
+/// Note editor: the quoted passage above a text editor that opens with the keyboard up.
 struct BKNotesView: View {
 
     @Environment(\.dismiss) private var dismiss

@@ -38,7 +38,7 @@ public struct BKContentsEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Contents, bookmarks and highlights in one sheet, like the Books "Contents" screen.
+/// Contents, bookmarks and highlights in one sheet.
 struct BKContentsView: View {
 
     enum Tab: Hashable {

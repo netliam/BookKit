@@ -70,7 +70,7 @@ extension BKWebView {
         }
     }
 
-    /// Highlights the selection in the last style and color used, like Books, saves it as a note
+    /// Highlights the selection in the last style and color used, saves it as a note
     /// and opens the note editor.
     func addNoteToSelection() {
         let look = currentLook()

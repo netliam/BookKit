@@ -210,7 +210,7 @@ struct BKCFISpineStepTests {
 
 extension WebKitBackedTests {
 
-    /// On a spread, each column is a page (as in Books), and a chapter's last screen may fill only one.
+    /// On a spread, each column is a page, and a chapter's last screen may fill only one.
     /// (Where text lands in the last screen's columns is up to WebKit's column balancing.)
     @MainActor
     @Suite("Spread columns")

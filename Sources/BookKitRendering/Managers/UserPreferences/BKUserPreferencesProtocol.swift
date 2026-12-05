@@ -80,7 +80,7 @@ extension UserDefaults: BKUserPreferencesProtocol {
     }
 
     func getFollowsSystemAppearance() -> Bool {
-        // Defaults to on, like Books.
+        // Defaults to on.
         object(forKey: BKUserPreferences.CacheKey.followsSystemAppearance.rawValue) as? Bool ?? true
     }
 

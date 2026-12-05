@@ -45,7 +45,7 @@ public enum BKReaderMenuItem: Sendable {
     case pages
     case custom(title: String, systemImage: String?, action: @MainActor @Sendable () -> Void)
 
-    /// Books' menu: Line Guide and Share side by side, then Contents, Search and Themes & Settings.
+    /// Line Guide and Share side by side, then Contents, Search and Themes & Settings.
     public static let standard: [BKReaderMenuItem] = [.lineGuide, .share, .contents, .search, .settings, .pages]
 }
 
@@ -90,7 +90,7 @@ public struct BKReaderSearchResult: Identifiable, Equatable {
 }
 
 /// The pages on screen: two in a spread (a PDF shown two-up, or an EPUB with two columns), where
-/// each column counts as a page, as in Books ("388 of 767" and "389 of 767").
+/// each column counts as a page ("388 of 767" and "389 of 767").
 public struct BKVisiblePages: Equatable, Sendable {
     /// Whole-book pages, 1-based. `nil` until an EPUB's pages are counted.
     public let book: ClosedRange<Int>?
@@ -109,7 +109,7 @@ public struct BKVisiblePages: Equatable, Sendable {
     }
 }
 
-/// How a theme looks, for an app's own theme picker (Books' "Aa" tiles).
+/// How a theme looks, for an app's own theme picker ("Aa" tiles).
 public struct BKThemePreview: Equatable, Sendable {
     public let theme: BKReaderTheme
     public let background: Color

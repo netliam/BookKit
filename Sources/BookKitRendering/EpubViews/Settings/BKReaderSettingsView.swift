@@ -8,7 +8,7 @@
 import SwiftUI
 
 /// "Themes & Settings": text size, layout and appearance toggles, brightness, theme tiles and
-/// a Customize screen, laid out like Apple Books.
+/// a Customize screen.
 struct BKReaderSettingsView: View {
 
     private enum Constants {
