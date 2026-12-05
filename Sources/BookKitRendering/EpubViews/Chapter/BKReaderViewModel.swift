@@ -546,9 +546,7 @@ final class BKReaderViewModel: ObservableObject {
             openLink(url)
 
         case let .pageLayout(size):
-            pendingLayout = BKBookPaginator.Layout(pageSize: size,
-                                                   isVertical: !isPagedMode,
-                                                   styleId: "\(textFont)-\(textSize)-\(appearance.theme.fontWeight)-\(textLayout.id)")
+            pendingLayout = pageLayout(size: size, textSize: textSize)
             startCountingIfReady()
         }
     }
@@ -673,7 +671,18 @@ final class BKReaderViewModel: ObservableObject {
 
     private func startCountingIfReady() {
         guard marksLoaded, let layout = pendingLayout else { return }
-        paginator.paginate(layout: layout, appearance: appearance)
+        // The other text sizes, nearest first: the likeliest next choice is counted soonest.
+        let otherSizes = BKFontSize.allCases.filter { $0.size != textSize }
+            .sorted { abs($0.size - textSize) < abs($1.size - textSize) }
+            .map { BKBookPaginator.OtherSize(layout: pageLayout(size: layout.pageSize, textSize: $0.size), fontSize: $0) }
+        paginator.paginate(layout: layout, appearance: appearance, otherSizes: otherSizes)
+    }
+
+    /// Everything that sets a chapter's page count, for the paginator.
+    private func pageLayout(size: CGSize, textSize: CGFloat) -> BKBookPaginator.Layout {
+        BKBookPaginator.Layout(pageSize: size,
+                               isVertical: !isPagedMode,
+                               styleId: "\(textFont)-\(textSize)-\(appearance.theme.fontWeight)-\(textLayout.id)")
     }
 
     /// Places in a chapter whose page the background count should find: TOC anchors and saved marks.

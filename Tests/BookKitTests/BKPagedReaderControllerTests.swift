@@ -395,6 +395,32 @@ struct BKPagedReaderControllerTests {
         third.cancel()
     }
 
+    /// Once the reader's text size is counted, the other sizes are counted and saved too, so switching
+    /// to one shows its page numbers at once.
+    @Test func otherTextSizesAreCountedAhead() async throws {
+        let book = try makeBook(shortChapters: 4)
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/counts.json")
+        defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
+        let size = CGSize(width: 342, height: 700)
+        let layout = BKBookPaginator.Layout(pageSize: size, isVertical: false, styleId: "test-4")
+        let larger = BKBookPaginator.Layout(pageSize: size, isVertical: false, styleId: "test-8")
+
+        let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+        paginator.cacheURL = cacheURL
+        paginator.paginate(layout: layout, appearance: Self.appearance,
+                           otherSizes: [.init(layout: larger, fontSize: .textSizeEight)])
+        try await waitUntil(timeout: 20) {
+            (try? String(contentsOf: cacheURL, encoding: .utf8))?.contains("test-8") == true
+        }
+
+        let switched = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+        switched.cacheURL = cacheURL
+        switched.paginate(layout: larger, appearance: Self.appearance)
+        #expect(switched.isComplete)
+        #expect((switched.pageCounts[0] ?? 0) > (paginator.pageCounts[0] ?? 0), "larger text takes more pages")
+        switched.cancel()
+    }
+
     /// Search results list exact pages: the paginator finds each match where the reader opens it.
     @Test func searchMatchesAreLocatedOnThePagesTheReaderOpens() async throws {
         let book = try makeBook()

@@ -9,7 +9,7 @@ import SwiftUI
 
 // MARK: - BKFontSize
 
-enum BKFontSize: String {
+enum BKFontSize: String, CaseIterable {
     case textSizeOne
     case textSizeTwo
     case textSizeThree

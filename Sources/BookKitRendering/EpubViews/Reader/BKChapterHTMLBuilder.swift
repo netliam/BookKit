@@ -38,7 +38,8 @@ enum BKChapterHTMLBuilder {
                      userPreferences: BKUserPreferencesProtocol,
                      appearance: BKReaderAppearance,
                      fixedLayout: Bool = false,
-                     fonts: [BKReaderFont] = []) -> String {
+                     fonts: [BKReaderFont] = [],
+                     fontSize: BKFontSize? = nil) -> String {
         let bundle = resourceBundle
         guard let style = bundle.url(forResource: "Style", withExtension: "css"),
               let utils = bundle.url(forResource: "EpubUtil", withExtension: "js"),
@@ -78,7 +79,7 @@ enum BKChapterHTMLBuilder {
         htmlContent = htmlContent.replacingOccurrences(of: "</head>", with: headInject)
 
         let fontName = hostFont == nil ? userPreferences.getFontFamily().rawValue : ""
-        let fontSize = userPreferences.getFontSize().rawValue
+        let fontSize = (fontSize ?? userPreferences.getFontSize()).rawValue
         let classAttr = "class=\"\(fontName) \(fontSize) theme-\(appearance.theme.rawValue) mediaOverlayStyle0\""
         if htmlContent.range(of: "<html class=") == nil {
             htmlContent = htmlContent.replacingOccurrences(of: "<html", with: "<html \(classAttr)")
