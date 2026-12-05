@@ -115,8 +115,8 @@ public struct BKReaderView: View {
             if let chapterURL = viewModel.chapterURL(for: idx) {
                 chapterView(chapterURL, idx: idx)
                     .padding(.horizontal, viewModel.textLayout.margins.inset)
-                    .padding(.top, BKReaderChrome.insets(for: viewModel.configuration.controls).top)
-                    .padding(.bottom, BKReaderChrome.insets(for: viewModel.configuration.controls).bottom)
+                    .padding(.top, BKReaderChrome.insets(for: viewModel.configuration).top)
+                    .padding(.bottom, BKReaderChrome.insets(for: viewModel.configuration).bottom)
                     .id(viewModel.readerConfigId(for: idx))
             } else {
                 Text(String(format: L("Unable to open section %lld."), idx + 1))

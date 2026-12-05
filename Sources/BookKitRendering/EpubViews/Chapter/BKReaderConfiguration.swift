@@ -55,6 +55,12 @@ public struct BKReaderConfiguration {
     /// The built-in floating controls to show. Leave some out to hide them or replace them with
     /// your own, built on `controller`.
     public var controls: BKReaderControls = .all
+    /// Space between the top of the page (inside the safe area) and the text. `nil` leaves room for
+    /// the built-in top controls when any are shown, none otherwise.
+    public var pageTopInset: CGFloat?
+    /// Space between the text and the bottom of the page (inside the safe area). `nil` leaves room
+    /// for the built-in bottom controls when any are shown, none otherwise.
+    public var pageBottomInset: CGFloat?
     /// The ⋯ menu's items, in order.
     public var menuItems: [BKReaderMenuItem] = BKReaderMenuItem.standard
     /// Called before the reader opens a panel (contents, search, settings, the note editor, a

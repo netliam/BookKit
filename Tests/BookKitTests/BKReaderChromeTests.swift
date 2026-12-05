@@ -56,9 +56,19 @@ struct BKReaderChromeTests {
     }
 
     @Test func pagesMakeRoomOnlyForTheControlsShown() {
-        #expect(BKReaderChrome.insets(for: .all) == (BKReaderChrome.topInset, BKReaderChrome.bottomInset))
-        #expect(BKReaderChrome.insets(for: []) == (0, 0))
-        #expect(BKReaderChrome.insets(for: .closeButton) == (BKReaderChrome.topInset, 0))
-        #expect(BKReaderChrome.insets(for: .progress) == (0, BKReaderChrome.bottomInset))
+        func insets(_ controls: BKReaderControls, top: CGFloat? = nil, bottom: CGFloat? = nil) -> (CGFloat, CGFloat) {
+            var configuration = BKReaderConfiguration()
+            configuration.controls = controls
+            configuration.pageTopInset = top
+            configuration.pageBottomInset = bottom
+            return BKReaderChrome.insets(for: configuration)
+        }
+        #expect(insets(.all) == (BKReaderChrome.topInset, BKReaderChrome.bottomInset))
+        #expect(insets([]) == (0, 0))
+        #expect(insets(.closeButton) == (BKReaderChrome.topInset, 0))
+        #expect(insets(.progress) == (0, BKReaderChrome.bottomInset))
+        // The app's own insets win.
+        #expect(insets(.all, top: 10) == (10, BKReaderChrome.bottomInset))
+        #expect(insets([], bottom: 30) == (0, 30))
     }
 }

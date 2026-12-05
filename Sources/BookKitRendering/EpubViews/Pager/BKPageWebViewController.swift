@@ -202,7 +202,7 @@ final class BKPageWebViewController: BKViewController {
 
         let guide = view.safeAreaLayoutGuide
         let margin = userPreferences.getTextLayout().margins.inset
-        let insets = BKReaderChrome.insets(for: readerContext.configuration.controls)
+        let insets = BKReaderChrome.insets(for: readerContext.configuration)
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: guide.topAnchor, constant: insets.top),
             webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: margin),
