@@ -60,6 +60,11 @@ struct BKMarkdownTests {
         #expect(html.hasSuffix("<hr/>"))
     }
 
+    @Test func placeholderCharactersInTheInputAreIgnored() {
+        // The renderer uses \u{1}N\u{2} internally; text that contains them must not be swapped back.
+        #expect(BKMarkdown.html(from: "a \u{1}7\u{2} b `c`") == "<p>a 7 b <code>c</code></p>")
+    }
+
     @Test func setextHeadings() {
         let blocks = BKMarkdown.blocks(from: "Big\n===\n\nSmall\n---\n")
         #expect(blocks == [.heading(level: 1, html: "Big", plainText: "Big"),
