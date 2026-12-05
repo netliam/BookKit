@@ -118,6 +118,26 @@ struct BKComicReaderTests {
         let image = try #require(await reader.image(page: 0, maxPixelSize: 30))
         #expect(max(image.size.width, image.size.height) <= 30)
     }
+
+    @Test func positionIsSavedWhenClosedRightAway() async throws {
+        let store = BKJSONReaderStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let book = try BKComicBook(url: try fixture("Sample.cbz"))
+        weak var weakReader: BKComicReaderViewModel?
+        do {
+            let reader = BKComicReaderViewModel(book: book, bookId: book.identifier, highlightStore: nil, positionStore: store)
+            reader.pageDidChange(to: 2)
+            weakReader = reader
+        }
+        #expect(weakReader == nil)
+
+        var position = await store.position(bookId: book.identifier)
+        let deadline = Date().addingTimeInterval(5)
+        while position == nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            position = await store.position(bookId: book.identifier)
+        }
+        #expect(position?.coords == "comic|2")
+    }
 }
 }
 

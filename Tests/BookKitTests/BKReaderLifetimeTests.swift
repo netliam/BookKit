@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import PDFKit
 import Testing
 import BookKitCore
 import BookKitParser
@@ -30,5 +31,26 @@ struct BKReaderLifetimeTests {
             weakReader = reader
         }()
         #expect(weakReader == nil)
+    }
+
+    @Test func pdfPositionIsSavedWhenClosedRightAway() async throws {
+        let store = BKJSONReaderStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        weak var weakReader: BKPDFReaderViewModel?
+        do {
+            let reader = BKPDFReaderViewModel(document: PDFDocument(), fileURL: URL(fileURLWithPath: "/tmp/a.pdf"),
+                                              bookId: "pdf-book", highlightStore: nil, positionStore: store,
+                                              menuConfiguration: BKHighlightMenuConfiguration())
+            reader.pageDidChange(to: 2)
+            weakReader = reader
+        }
+        #expect(weakReader == nil)
+
+        var position = await store.position(bookId: "pdf-book")
+        let deadline = Date().addingTimeInterval(5)
+        while position == nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            position = await store.position(bookId: "pdf-book")
+        }
+        #expect(position.flatMap { BKPDFLocation(coords: $0.coords) }?.pageIndex == 2)
     }
 }

@@ -116,13 +116,14 @@ final class BKPDFReaderViewModel: NSObject, ObservableObject {
         pageIndex = page
         isChromeVisible = false
         positionTask?.cancel()
-        positionTask = Task { [weak self] in
+        // Captures the store, not self, so a reader closed within the delay still saves.
+        let position = BKReadingPosition(bookId: bookId, spineIndex: page,
+                                         coords: BKPDFLocation(pageIndex: page).coords,
+                                         chapterId: Self.chapterId(page))
+        positionTask = Task { [positionStore] in
             try? await Task.sleep(nanoseconds: 500_000_000)
-            guard let self, !Task.isCancelled else { return }
-            await self.positionStore?.save(position: BKReadingPosition(bookId: self.bookId,
-                                                                       spineIndex: page,
-                                                                       coords: BKPDFLocation(pageIndex: page).coords,
-                                                                       chapterId: Self.chapterId(page)))
+            guard !Task.isCancelled else { return }
+            await positionStore?.save(position: position)
         }
     }
 
