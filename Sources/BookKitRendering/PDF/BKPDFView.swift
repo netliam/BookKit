@@ -143,7 +143,7 @@ final class BKPDFView: PDFView {
 
     /// Every palette color, named.
     private func swatchItems(apply: @escaping (BKAnnotationStyle, String) -> Void) -> [NSMenuItem] {
-        let palettes = viewModel?.menuConfiguration.palettes ?? BKHighlightPalette.books
+        let palettes = viewModel?.menuConfiguration.palettes ?? BKHighlightPalette.standard
         return palettes.flatMap { palette in
             palette.colors.map { color in
                 let symbol = palette.colors.count == 1 ? palette.style.systemImage : "circle.fill"
@@ -202,7 +202,7 @@ final class BKPDFView: PDFView {
 
     /// Every palette color as a swatch, in one row.
     private func swatchRow(apply: @escaping (BKAnnotationStyle, String) -> Void) -> UIMenu {
-        let palettes = viewModel?.menuConfiguration.palettes ?? BKHighlightPalette.books
+        let palettes = viewModel?.menuConfiguration.palettes ?? BKHighlightPalette.standard
         let swatches = palettes.flatMap { palette in
             palette.colors.map { color in
                 let symbol = palette.colors.count == 1 ? palette.style.systemImage : "circle.fill"

@@ -43,7 +43,7 @@ Most EPUB solutions are either:
 - Notes
 
 ### 🎨 Reader customization
-- Apple Books-style reader: full-screen pages with floating controls, whole-book page numbers, Contents (table of contents, bookmarks, highlights)
+- Full-screen pages with floating controls, whole-book page numbers, Contents (table of contents, bookmarks, highlights)
 - Font size & family
 - Themes: Original, Quiet, Paper, Bold, Calm, Focus, following the system dark mode
 - Line Guide: keeps the line you're reading prominent (dim or blur the rest)
@@ -124,7 +124,7 @@ Then:
 
 ## 📕 PDF
 
-PDFs open in their own Books-style reader, built on PDFKit:
+PDFs open in their own reader, built on PDFKit:
 
 ```swift
 let store = BKJSONReaderStore()
@@ -258,7 +258,7 @@ BKReaderViewBuilder.build(book, spineIndex: 0, delegate: delegate, configuration
 ### Highlight menu
 
 `configuration.highlightMenu` sets the styles, colors and actions of the menus for selected text and for a tapped
-highlight. The default is the Books-style menu.
+highlight. The default palettes are `BKHighlightPalette.standard`.
 
 ```swift
 configuration.highlightMenu.palettes = [
@@ -290,7 +290,7 @@ Use the same `bookId` with `BKStoreReaderDelegate(store:bookId:)`. For rotation 
 
 ### Your own controls and panels
 
-By default the reader looks and works like Apple Books. An app can turn off any part of it, and build its own
+The reader comes with its own controls and panels. An app can turn off any part of it, and build its own
 in its place with `BKReaderController`. All three readers (EPUB, PDF, comics) take the same options: on
 `BKReaderConfiguration` for EPUB, and as `controls:`, `menuItems:`, `presentPanel:` and `controller:` arguments
 of the PDF and comic builders.
@@ -338,15 +338,15 @@ The controller has:
   (from `fonts`), `lineGuide`, `lineGuideStyle`, `textLayout` and `rotationLock`. They're saved like the built-in
   sheet's.
 
-For a layout like Books on Mac (controls in the title bar, arrows in the margins, a page number under each page):
-- **`visiblePages`** gives the pages on screen. In a spread each column is a page, as in Books: `book` (e.g.
+For a Mac layout of your own (controls in the title bar, arrows in the margins, a page number under each page):
+- **`visiblePages`** gives the pages on screen. In a spread each column is a page: `book` (e.g.
   `388...389`), `bookTotal`, `chapter`, `chapterTotal` and `pagesLeftInChapter`.
 - **`isAtStart` / `isAtEnd`** tell when to disable the page arrows.
 - **`spreadMode`** decides when two pages show side by side, for EPUB and PDF (two-up, with the first page
   alone as a cover): `.auto` from 800 points wide, `.always` from 500 (so an upright iPad gets two pages), or
   `.never`. Settings shows it as "Two Pages". A setting saved by the old `allowsSpreads` reads as `.auto` or
   `.never`; `allowsSpreads` still works but is deprecated.
-- **`preview(of:)`** gives a theme's colors and weight as the reader would use them, for Books-style "Aa" tiles.
+- **`preview(of:)`** gives a theme's colors and weight as the reader would use them, for "Aa" theme tiles.
   `BKReaderTheme.palette(isDark:)` and `fontWeight` give the plain values.
 - **`BKReaderPanelView(.contents, controller:)`** shows a built-in panel (`.contents`, `.search(_:)`, `.settings`,
   `.note(_:)`, `.pages`) wherever you put it, such as a popover. It closes itself when an entry or result is

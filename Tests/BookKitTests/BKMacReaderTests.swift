@@ -424,7 +424,7 @@ struct BKMacReaderTests {
                                                     modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                                                     context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         let menu = view.menu(for: event)
-        #expect(menu?.items.first?.title == BKHighlightPalette.books.first?.colors.first?.name)
+        #expect(menu?.items.first?.title == BKHighlightPalette.standard.first?.colors.first?.name)
         #expect(menu?.items.contains { $0.title == L("Search") } == true)
         reader.highlight(match, style: .highlight, color: "#C0ED72")
         #expect(reader.marks.first?.text == "lighthouse")

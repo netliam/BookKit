@@ -24,7 +24,7 @@ public struct BKHighlightMenuConfiguration {
     /// style (the highlight's, or the last one used), and the other styles in a Style submenu. A
     /// style with a single color is shown as its own button in the row instead (like the default
     /// underline). Empty: text can't be annotated from the menu.
-    public var palettes: [BKHighlightPalette] = BKHighlightPalette.books
+    public var palettes: [BKHighlightPalette] = BKHighlightPalette.standard
 
     /// The actions for selected text, in order. `.delete` doesn't apply to a selection and is skipped.
     public var selectionActions: [BKHighlightAction] = [.note, .lookUp, .search, .copy, .share]
@@ -61,7 +61,7 @@ public struct BKHighlightPalette: Sendable {
     }
 
     /// The kit's default: five highlight colors and a red underline.
-    public static let books: [BKHighlightPalette] = [
+    public static let standard: [BKHighlightPalette] = [
         BKHighlightPalette(style: .highlight, colors: [BKHighlightStyle.yellow, .green, .blue, .pink, .purple].map {
             BKHighlightColor(name: $0.menuTitle, hex: $0.color)
         }),
