@@ -85,7 +85,8 @@ BookKit also builds as a native macOS (AppKit) package. On a Mac:
   a horizontal trackpad swipe, the mouse wheel, or a click near the left or right edge. A turn moves one
   sheet of a stack (forward, the page lifts off to the left; back, it comes back in from the left over the
   current one), with the page underneath dimmed until it's uncovered, or fades. The page underneath is dimmed across
-  the whole window, and the moving page has rounded corners (`BKReaderConfiguration.turningPageCornerRadius`,
+  the whole window, and the moving page slides on a window-sized sheet in the page's color (so margins the
+  host leaves around the reader move with it) with rounded corners (`BKReaderConfiguration.turningPageCornerRadius`,
   to match the window). A trackpad swipe moves the page with the fingers and turns it when let go past
   `BKReaderController.swipeTurnThreshold` of the page width (0.3 by default, saved, for a resistance setting), as the Page Turn setting says (`BKPageTransition` `.slide`,
   `.fade` or `.none`; slide by default, also `BKReaderController.pageTransition`). Jumps from the contents,

@@ -66,6 +66,13 @@ final class BKPagedReaderController: BKViewController {
         dim.wantsLayer = true
         return dim
     }()
+    /// Behind a sliding page, the window-sized sheet it's printed on, so the margins the host leaves
+    /// around the reader move with the page instead of being left behind.
+    private lazy var turnSheet: NSView = {
+        let sheet = NSView()
+        sheet.wantsLayer = true
+        return sheet
+    }()
     #else
     private(set) var pageViewController: UIPageViewController?
     #endif
@@ -435,13 +442,20 @@ final class BKPagedReaderController: BKViewController {
         }
         if turn.transition == .slide {
             // The whole window, not just this view: the host may inset the reader (e.g. for arrows).
+            // Bottom to top: the page underneath, the dim over it, the sheet, the moving page.
             turnDim.frame = windowRect
             turnDim.autoresizingMask = [.width, .height]
-            turn.top.layer?.cornerRadius = readerContext.configuration.turningPageCornerRadius
-            turn.top.layer?.cornerCurve = .continuous
-            turn.top.layer?.masksToBounds = true
             turnDim.layer?.backgroundColor = (appearance.isDark ? NSColor.white : NSColor.black).cgColor
             view.addSubview(turnDim, positioned: .below, relativeTo: turn.top)
+            let radius = readerContext.configuration.turningPageCornerRadius
+            turnSheet.layer?.backgroundColor = backgroundColor.cgColor
+            turnSheet.layer?.cornerRadius = radius
+            turnSheet.layer?.cornerCurve = .continuous
+            view.addSubview(turnSheet, positioned: .below, relativeTo: turn.top)
+            // For a reader that fills its window, its own corners are the sheet's.
+            turn.top.layer?.cornerRadius = radius
+            turn.top.layer?.cornerCurve = .continuous
+            turn.top.layer?.masksToBounds = true
         }
         self.turn = turn
         updateTurn(progress: 0)
@@ -484,6 +498,7 @@ final class BKPagedReaderController: BKViewController {
         }
         for (layer, keyPath, fromValue, toValue) in [
             (turn.top.layer, "transform.translation.x", from.offset - state.offset as Any, 0 as Any),
+            (turnSheet.layer, "transform.translation.x", from.offset - state.offset as Any, 0 as Any),
             (turn.top.layer, "opacity", from.opacity as Any, state.opacity as Any),
             (turnDim.layer, "opacity", from.dim as Any, state.dim as Any)
         ] {
@@ -515,6 +530,8 @@ final class BKPagedReaderController: BKViewController {
     private func finish(_ turn: Turn) {
         self.turn = nil
         turnDim.removeFromSuperview()
+        turnSheet.layer?.removeAllAnimations()
+        turnSheet.removeFromSuperview()
         if turn.commits == true {
             turn.old.view.removeFromSuperview()
             resetTurnState(of: turn.old.view)
@@ -535,8 +552,8 @@ final class BKPagedReaderController: BKViewController {
     }
 
     private func turnState(_ turn: Turn, at progress: CGFloat) -> TurnState {
-        // Far enough left that the page's right edge clears the window's left edge.
-        let width = view.bounds.maxX - windowRect.minX
+        // Far enough left that the window-sized sheet clears the window's left edge.
+        let width = windowRect.width
         let dimAmount = appearance.isDark ? Constants.turnDimDark : Constants.turnDimLight
         // How much of the page underneath is covered, from 1 (all) to 0.
         let covered = Float(turn.forward ? 1 - progress : progress)
@@ -551,6 +568,7 @@ final class BKPagedReaderController: BKViewController {
 
     private func apply(_ state: TurnState, to turn: Turn) {
         turn.top.frame = view.bounds.offsetBy(dx: state.offset, dy: 0)
+        turnSheet.frame = windowRect.offsetBy(dx: state.offset, dy: 0)
         turn.top.alphaValue = CGFloat(state.opacity)
         turnDim.alphaValue = CGFloat(state.dim)
     }

@@ -159,7 +159,7 @@ struct BKMacReaderTests {
             // Forward: the next page waits under the current one, which lifts off to the left.
             let subviews = controller.view.subviews
             #expect(subviews.firstIndex(of: second.view)! < subviews.firstIndex(of: first.view)!)
-            #expect(subviews.count == 4, "preload, next page, dim, current page")
+            #expect(subviews.count == 5, "preload, next page, dim, sheet, current page")
             #expect(subviews[2].frame == controller.view.bounds, "the dim covers the window")
             #expect(first.view.layer?.cornerRadius ?? 0 > 0)
             #expect(translation(of: second.view) == 0)
@@ -241,11 +241,16 @@ struct BKMacReaderTests {
 
         try swipe(controller, .began, 0)
         try swipe(controller, .changed, -100)
-        let dim = try #require(controller.view.subviews.first { $0 !== first.view && $0.frame.minX < 0 })
+        let subviews = controller.view.subviews
+        #expect(subviews.count == 5, "preload, next page, dim, sheet, current page")
+        let (dim, sheet) = (subviews[2], subviews[3])
         #expect(dim.frame == CGRect(x: -50, y: 0, width: 700, height: 800))
+        // The page sits on a window-sized sheet that moves with it, margins and all.
+        #expect(sheet.frame.size == CGSize(width: 700, height: 800))
+        #expect(sheet.frame.minX - first.view.frame.minX == -50)
         try swipe(controller, .changed, -600)
-        // All the way: the page's right edge is at the window's left edge, 50 points left of the reader.
-        #expect(first.view.frame.maxX == -50)
+        // All the way: the sheet's right edge is at the window's left edge, 50 points left of the reader.
+        #expect(sheet.frame.maxX == -50)
         try swipe(controller, .ended, 0)
     }
 
