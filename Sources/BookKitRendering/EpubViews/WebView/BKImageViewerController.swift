@@ -115,6 +115,11 @@ import SwiftUI
 final class BKImageViewerController: NSHostingController<BKImageViewerView> {
     init(image: NSImage, description: String) {
         super.init(rootView: BKImageViewerView(image: image, description: description))
+        // Shown with AppKit's presentAsSheet, so SwiftUI's dismiss can't close it.
+        rootView.onClose = { [weak self] in
+            guard let self else { return }
+            self.presentingViewController?.dismiss(self)
+        }
     }
 
     @available(*, unavailable)
@@ -124,7 +129,7 @@ final class BKImageViewerController: NSHostingController<BKImageViewerView> {
 struct BKImageViewerView: View {
     let image: NSImage
     let description: String
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .trailing) {
@@ -135,7 +140,7 @@ struct BKImageViewerView: View {
                 .frame(minWidth: 320, idealWidth: min(image.size.width, 900),
                        minHeight: 240, idealHeight: min(image.size.height, 700))
             // Escape closes it too.
-            Button(L("Done")) { dismiss() }
+            Button(L("Done")) { onClose() }
                 .keyboardShortcut(.cancelAction)
         }
         .padding()
