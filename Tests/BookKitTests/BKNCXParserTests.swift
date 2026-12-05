@@ -44,4 +44,21 @@ struct BKNCXParserTests {
         #expect(toc.first?.children.first?.href == "Text/ch1.xhtml#part")
         #expect(toc.last?.children.isEmpty == true)
     }
+
+    /// EPUB 3 nav: an item without a link keeps its text label when it has nested items.
+    @Test func navItemWithoutLinkKeepsItsLabel() throws {
+        let nav = """
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+        <nav epub:type="toc"><ol>
+          <li><span>Part I</span><ol><li><a href="c1.xhtml">Ch 1</a></li></ol></li>
+        </ol></nav></body></html>
+        """
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nav-\(UUID().uuidString).xhtml")
+        try Data(nav.utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let toc = try BKNavXHTMLParser().parse(navURL: url)
+        #expect(toc.map(\.label) == ["Part I"])
+        #expect(toc.first?.children.map(\.label) == ["Ch 1"])
+    }
 }

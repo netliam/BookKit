@@ -352,7 +352,7 @@ private struct KF8 {
         let skeletons = file.index(at: skeletonIndex).entries
         let (fragmentEntries, selectors) = file.index(at: fragmentIndex)
         let fragments = fragmentEntries.map { entry in
-            Fragment(insertPosition: Int(String(decoding: entry.text, as: UTF8.self)) ?? 0,
+            Fragment(insertPosition: min(max(0, Int(String(decoding: entry.text, as: UTF8.self)) ?? 0), Int(UInt32.max)),
                      selector: entry.tags[2]?.first.flatMap { selectors[$0] }.map { String(decoding: $0, as: UTF8.self) } ?? "",
                      length: entry.tags[6].flatMap { $0.count >= 2 ? $0[1] : nil } ?? 0)
         }
@@ -361,15 +361,15 @@ private struct KF8 {
         var parts: [Part] = []
         var fragmentPointer = 0
         for skeleton in skeletons {
-            guard let position = skeleton.tags[6], position.count >= 2,
-                  position[0] + position[1] <= flow0.count else { continue }
+            guard let position = skeleton.tags[6], position.count >= 2, position[0] >= 0, position[1] >= 0,
+                  position[1] <= flow0.count - position[0] else { continue }
             let skeletonStart = position[0]
             var base = skeletonStart + position[1]
             var html = Array(flow0[skeletonStart..<base])
-            for _ in 0..<(skeleton.tags[1]?.first ?? 0) where fragmentPointer < fragments.count {
+            for _ in 0..<min(max(0, skeleton.tags[1]?.first ?? 0), fragments.count - fragmentPointer) {
                 let fragment = fragments[fragmentPointer]
                 fragmentPointer += 1
-                let end = min(base + fragment.length, flow0.count)
+                let end = base + min(max(0, fragment.length), flow0.count - base)
                 let slice = flow0[min(base, end)..<end]
                 let insert = min(max(0, fragment.insertPosition - skeletonStart), html.count)
                 html.insert(contentsOf: slice, at: insert)

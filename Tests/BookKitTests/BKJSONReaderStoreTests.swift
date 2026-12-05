@@ -90,6 +90,33 @@ struct BKJSONReaderStoreTests {
         #expect(await reloaded.highlights(bookId: "a:b").map(\.uuid) == ["b"])
     }
 
+    @Test func unreadableBookFileIsKeptAsideNotOverwritten() async throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let garbage = Data("not json".utf8)
+        try garbage.write(to: directory.appendingPathComponent("book1.json"))
+
+        let store = BKJSONReaderStore(directory: directory)
+        await store.save(highlight("a", bookId: "book1"))
+        #expect(store.lastError != nil)
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        let aside = try #require(names.first { $0.hasPrefix("book1.json.corrupt-") })
+        #expect(try Data(contentsOf: directory.appendingPathComponent(aside)) == garbage)
+        #expect(await BKJSONReaderStore(directory: directory).highlights(bookId: "book1").map(\.uuid) == ["a"])
+    }
+
+    @Test func veryLongBookIdsAreStored() async {
+        let bookId = String(repeating: "é", count: 100)
+        let store = BKJSONReaderStore(directory: directory)
+        await store.save(highlight("a", bookId: bookId))
+        await store.save(highlight("b", bookId: bookId))
+        #expect(store.lastError == nil)
+
+        // Deleting from a book that isn't loaded finds it through its hashed file name.
+        await BKJSONReaderStore(directory: directory).delete(uuid: "a")
+        #expect(await BKJSONReaderStore(directory: directory).highlights(bookId: bookId).map(\.uuid) == ["b"])
+    }
+
     @Test func removeAllDeletesTheBookFile() async {
         let store = BKJSONReaderStore(directory: directory)
         await store.save(highlight("a"))

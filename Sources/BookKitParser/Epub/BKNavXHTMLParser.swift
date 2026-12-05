@@ -112,6 +112,11 @@ final class BKNavXHTMLParser: NSObject, XMLParserDelegate {
 
         // Start of a new list item
         if lower == "li" {
+            // A nested item: keep the parent's text label (`<li><span>Part I</span><ol>…`) before it's reset.
+            let pending = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let parent = stack.last, parent.label.isEmpty, !pending.isEmpty {
+                stack[stack.count - 1] = BKTocNode(label: pending, href: parent.href, children: parent.children)
+            }
             stack.append(BKTocNode(label: "", href: nil, children: []))
             // Reset per-item buffers
             currentText = ""

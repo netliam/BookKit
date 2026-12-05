@@ -34,6 +34,46 @@ struct BKMobiTests {
         #expect(BKMobiFile.variableWidthValue([0x01, 0x80], at: 0) == (2, 128))
     }
 
+    @Test func overlongVariableWidthValuesAreCapped() {
+        let (consumed, value) = BKMobiFile.variableWidthValue([UInt8](repeating: 0x7F, count: 20) + [0xFF], at: 0)
+        #expect(consumed == 21)
+        #expect((0...Int(UInt32.max)).contains(value))
+    }
+
+    @Test func hugeCountsInHeadersDoNotHang() throws {
+        func indx(start: Int, count: Int, cncx: Int) -> Data {
+            var record = Data("INDX".utf8) + Data(count: 52)
+            record.replaceSubrange(20..<24, with: Self.be32(start))
+            record.replaceSubrange(24..<28, with: Self.be32(count))
+            record.replaceSubrange(52..<56, with: Self.be32(cncx))
+            return record
+        }
+        let fdst = Data("FDST".utf8) + Self.be32(12) + Self.be32(0xFFFF_FFFF)
+        var mobi = Data(count: 0x84)
+        mobi.replaceSubrange(16..<20, with: Data("MOBI".utf8))
+        mobi.replaceSubrange(20..<24, with: Self.be32(0x74))
+        mobi.replaceSubrange(0x80..<0x84, with: Self.be32(0x40))
+        mobi += Data("EXTH".utf8) + Self.be32(12) + Self.be32(0xFFFF_FFFF)
+        let records = [fdst, indx(start: 0, count: 0xFFFF_FFFF, cncx: 0xFFFF_FFFF),
+                       indx(start: 56, count: 0xFFFF_FFFF, cncx: 0), mobi]
+        var data = Data(count: 60) + Data("BOOKMOBI".utf8) + Data(count: 8) + Self.be16(records.count)
+        var offset = 78 + records.count * 8
+        for record in records {
+            data += Self.be32(offset) + Self.be32(0)
+            offset += record.count
+        }
+        for record in records { data += record }
+
+        let file = try BKMobiFile(data: data)
+        #expect(try file.header(at: 3).exth.isEmpty)
+        #expect(file.index(at: 1).entries.isEmpty)
+        let header = BKMobiFile.Header(recordOffset: 0, compression: 1, textRecordCount: 0, encryption: 0, version: 8,
+                                       encoding: 65001, firstImageIndex: 0, extraFlags: 0, fullName: "", exth: [:],
+                                       fdstIndex: 0, ncxIndex: 0xFFFF_FFFF, fragmentIndex: 0xFFFF_FFFF,
+                                       skeletonIndex: 0xFFFF_FFFF)
+        #expect(file.flows(text: Data("abc".utf8), header: header) == [Data("abc".utf8)])
+    }
+
     @Test func convertsAMobi6Book() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

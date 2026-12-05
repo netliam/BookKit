@@ -26,15 +26,14 @@ enum BKChapterHTMLBuilder {
 
         guard let style = bundle.url(forResource: "Style", withExtension: "css"),
               let utils = bundle.url(forResource: "EpubUtil", withExtension: "js"),
-              let contentsOfFile = pathtofile.removingPercentEncoding,
-              var htmlContent = try? String(contentsOfFile: contentsOfFile, encoding: .utf8) else {
+              var htmlContent = try? String(contentsOfFile: pathtofile, encoding: .utf8) else {
             return ""
         }
         htmlContent = withoutBookScripts(htmlContent)
 
         // Links resolve against the chapter file (see `linkAction` in EpubUtil.js); the page's base
         // URL is only its folder.
-        let chapterURL = URL(fileURLWithPath: contentsOfFile).absoluteString
+        let chapterURL = URL(fileURLWithPath: pathtofile).absoluteString
         let chapterURLLiteral = (try? JSONSerialization.data(withJSONObject: [chapterURL]))
             .flatMap { String(data: $0, encoding: .utf8) }
             .map { String($0.dropFirst().dropLast()) } ?? "\"\""

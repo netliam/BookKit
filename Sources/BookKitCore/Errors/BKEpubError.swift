@@ -7,7 +7,6 @@
 
 /// Represents errors that can occur while handling EPUB files.
 public enum BKEpubError: Error {
-    case invalidEPUB
     case missingContainer
     case missingOPF
     case parseError(String)

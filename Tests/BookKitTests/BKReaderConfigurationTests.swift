@@ -73,6 +73,16 @@ struct BKReaderConfigurationTests {
         #expect(!fallback.contains("BowSerif"))
     }
 
+    @Test func chapterPathsAreReadAsIs() throws {
+        // Paths come from file URLs, already decoded: a literal "%" in the name must not be decoded again.
+        let chapter = FileManager.default.temporaryDirectory.appendingPathComponent("100%25 c-\(UUID().uuidString).xhtml")
+        try "<html><head></head><body><p>x</p></body></html>".write(to: chapter, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: chapter) }
+        let html = BKChapterHTMLBuilder.html(pathtofile: chapter.path, userPreferences: BKUserPreferencesMock(),
+                                             appearance: BKReaderAppearance(theme: .original, isDark: false))
+        #expect(html.contains("<p>x</p>"))
+    }
+
     @Test func pageCurlCanBeTurnedOff() {
         var configuration = BKReaderConfiguration()
         #expect(configuration.allowsPageCurl)

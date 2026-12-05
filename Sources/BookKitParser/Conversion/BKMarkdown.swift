@@ -23,6 +23,9 @@ enum BKMarkdown {
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .replacingOccurrences(of: "\t", with: "    ")
+            // `inline` marks protected pieces with \u{1}N\u{2}; input can't contain them.
+            .replacingOccurrences(of: "\u{1}", with: "")
+            .replacingOccurrences(of: "\u{2}", with: "")
             .components(separatedBy: "\n")
         var parser = BlockParser(lines: lines)
         return parser.parse()
@@ -339,22 +342,8 @@ enum BKMarkdown {
             .replacingOccurrences(of: "&amp;", with: "&")
     }
 
-    /// Replaces each match of `pattern`; `transform` gets the match and its capture groups ("" when absent).
+    /// `BKMobiConverter.replace`, with `.` matching newlines (paragraphs span lines).
     private static func replace(_ pattern: String, in string: String, _ transform: ([String]) -> String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return string }
-        let nsString = string as NSString
-        var result = ""
-        var last = 0
-        for match in regex.matches(in: string, range: NSRange(location: 0, length: nsString.length)) {
-            result += nsString.substring(with: NSRange(location: last, length: match.range.location - last))
-            let groups = (0..<match.numberOfRanges).map { group -> String in
-                let range = match.range(at: group)
-                return range.location == NSNotFound ? "" : nsString.substring(with: range)
-            }
-            result += transform(groups)
-            last = match.range.location + match.range.length
-        }
-        result += nsString.substring(from: last)
-        return result
+        BKMobiConverter.replace(pattern, in: string, options: [.dotMatchesLineSeparators], transform)
     }
 }

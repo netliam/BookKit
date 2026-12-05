@@ -25,6 +25,7 @@ public final class BKJSONReaderStore: BKHighlightStoreProtocol, BKReadingPositio
     /// The most recent read or write failure, if any. The store protocols don't throw, so failures land here.
     public private(set) var lastError: Error?
 
+    /// Keyed by file name, so a book reached by its id or by its (hashed) file name shares one entry.
     private var records: [String: BookRecord] = [:]
     private let fileManager = FileManager.default
 
@@ -62,11 +63,11 @@ public final class BKJSONReaderStore: BKHighlightStoreProtocol, BKReadingPositio
 
     public func delete(uuid: String) async {
         // The protocol doesn't pass the book, so look in loaded books first, then the rest on disk.
-        for bookId in Array(records.keys) + unloadedBookIds() {
-            var record = record(for: bookId)
+        for name in Array(records.keys) + unloadedFileNames() {
+            var record = record(named: name)
             guard let index = record.highlights.firstIndex(where: { $0.uuid == uuid }) else { continue }
             record.highlights.remove(at: index)
-            store(record, for: bookId)
+            store(record, named: name)
             return
         }
     }
@@ -87,9 +88,9 @@ public final class BKJSONReaderStore: BKHighlightStoreProtocol, BKReadingPositio
 
     /// Deletes everything stored for a book, e.g. when it is removed from the library.
     public func removeAll(bookId: String) {
-        records[bookId] = nil
+        records[fileName(for: bookId)] = nil
         do {
-            let url = fileURL(for: bookId)
+            let url = fileURL(named: fileName(for: bookId))
             if fileManager.fileExists(atPath: url.path) {
                 try fileManager.removeItem(at: url)
             }
@@ -101,47 +102,65 @@ public final class BKJSONReaderStore: BKHighlightStoreProtocol, BKReadingPositio
     // MARK: - File handling
 
     private func record(for bookId: String) -> BookRecord {
-        if let cached = records[bookId] {
+        record(named: fileName(for: bookId))
+    }
+
+    private func record(named name: String) -> BookRecord {
+        if let cached = records[name] {
             return cached
         }
-        let url = fileURL(for: bookId)
+        let url = fileURL(named: name)
         var record = BookRecord()
         if fileManager.fileExists(atPath: url.path) {
             do {
                 record = try JSONDecoder().decode(BookRecord.self, from: Data(contentsOf: url))
             } catch {
                 lastError = error
+                // Keep the unreadable file (not *.json, so it isn't listed as a book) instead of overwriting it.
+                let millis = Int(Date().timeIntervalSince1970 * 1000)
+                let aside = url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent).corrupt-\(millis)")
+                do {
+                    try fileManager.moveItem(at: url, to: aside)
+                } catch {
+                    lastError = error
+                }
             }
         }
-        records[bookId] = record
+        records[name] = record
         return record
     }
 
     private func store(_ record: BookRecord, for bookId: String) {
-        records[bookId] = record
+        store(record, named: fileName(for: bookId))
+    }
+
+    private func store(_ record: BookRecord, named name: String) {
+        records[name] = record
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(record)
-            try data.write(to: fileURL(for: bookId), options: .atomic)
+            try data.write(to: fileURL(named: name), options: .atomic)
         } catch {
             lastError = error
         }
     }
 
-    private func fileURL(for bookId: String) -> URL {
-        directory.appendingPathComponent(fileName(for: bookId)).appendingPathExtension("json")
+    private func fileURL(named name: String) -> URL {
+        directory.appendingPathComponent(name).appendingPathExtension("json")
     }
 
     /// Percent-encodes the id so any identifier (URNs, ISBNs, paths) maps to a unique, valid file name.
+    /// Ids that would encode past file-name limits (255 bytes) are hashed instead.
     private func fileName(for bookId: String) -> String {
-        bookId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bookId
+        let encoded = bookId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bookId
+        return encoded.utf8.count <= 200 ? encoded : "sha256-" + bookId.sha256()
     }
 
-    private func unloadedBookIds() -> [String] {
+    private func unloadedFileNames() -> [String] {
         let files = (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return files
             .filter { $0.pathExtension == "json" }
-            .compactMap { $0.deletingPathExtension().lastPathComponent.removingPercentEncoding }
+            .map { $0.deletingPathExtension().lastPathComponent }
             .filter { records[$0] == nil }
     }
 }
