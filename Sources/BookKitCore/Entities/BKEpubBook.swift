@@ -104,9 +104,10 @@ extension BKEpubBook {
     }
 
     /// Returns the absolute file URL for a manifest `href` (relative to the OPF directory).
+    /// Hrefs are URL-encoded (`My%20Ch.xhtml`); the file on disk has the decoded name.
     public func resourceURL(forHref href: String) -> URL {
         opfDirectoryURL
-            .appendingPathComponent(href)
+            .appendingPathComponent(href.removingPercentEncoding ?? href)
             .standardizedFileURL
     }
 

@@ -32,4 +32,10 @@ struct BKEpubBookTests {
         #expect(book.tocNode(forSpineIdRef: "c0")?.label == "One")
     }
 
+    @Test func percentEncodedManifestHrefsResolveToTheRealFile() throws {
+        let book = book(hrefs: ["Text/My%20Ch.xhtml"])
+        let url = try #require(book.chapterURL(forSpineIndex: 0))
+        #expect(url.path == "/books/b/OEBPS/Text/My Ch.xhtml")
+        #expect(book.spineIndex(forChapterURL: URL(fileURLWithPath: "/books/b/OEBPS/Text/My Ch.xhtml")) == 0)
+    }
 }
