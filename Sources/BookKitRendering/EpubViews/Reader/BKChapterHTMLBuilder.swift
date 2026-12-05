@@ -5,12 +5,33 @@
 //  Created by Josep Cerdá Penadés on 16/10/25.
 //
 
+import CryptoKit
 import Foundation
 
 /// Builds the chapter HTML loaded by the reader web views: injects the reader stylesheet,
 /// the JS helpers, the viewport and the theme's text style, and tags `<html>` with the user's
 /// font/size classes.
 enum BKChapterHTMLBuilder {
+    /// A hash of the reader's stylesheet and scripts: it changes when a BookKit update changes how pages lay out.
+    static let resourcesFingerprint: String = {
+        var hash = SHA256()
+        for (name, ext) in [("Style", "css"), ("EpubUtil", "js")] {
+            if let url = resourceBundle.url(forResource: name, withExtension: ext),
+               let data = try? Data(contentsOf: url) {
+                hash.update(data: data)
+            }
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }()
+
+    private static var resourceBundle: Bundle {
+        #if SWIFT_PACKAGE
+        Bundle.module
+        #else
+        Bundle.main
+        #endif
+    }
+
     /// - Parameter fixedLayout: The chapter is a fixed-layout page: it keeps its own design (no
     ///   reader stylesheet, theme text color or font classes) and is scaled to fit the screen.
     static func html(pathtofile: String,
@@ -18,12 +39,7 @@ enum BKChapterHTMLBuilder {
                      appearance: BKReaderAppearance,
                      fixedLayout: Bool = false,
                      fonts: [BKReaderFont] = []) -> String {
-        #if SWIFT_PACKAGE
-        let bundle = Bundle.module
-        #else
-        let bundle = Bundle.main
-        #endif
-
+        let bundle = resourceBundle
         guard let style = bundle.url(forResource: "Style", withExtension: "css"),
               let utils = bundle.url(forResource: "EpubUtil", withExtension: "js"),
               var htmlContent = try? String(contentsOfFile: pathtofile, encoding: .utf8) else {

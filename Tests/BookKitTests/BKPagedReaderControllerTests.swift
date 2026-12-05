@@ -362,6 +362,39 @@ struct BKPagedReaderControllerTests {
         #expect(reopened.latestSavedCounts()?.pageCounts == paginator.pageCounts)
     }
 
+    /// A count stopped part way is saved, and the next open counts only the rest. Counts made with
+    /// another version of the reader's stylesheet and scripts are not used.
+    @Test func anUnfinishedCountIsSavedAndResumed() async throws {
+        let book = try makeBook(shortChapters: 4)
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/counts.json")
+        defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
+        let layout = BKBookPaginator.Layout(pageSize: CGSize(width: 342, height: 700), isVertical: false, styleId: "test")
+        func paginator() -> BKBookPaginator {
+            let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+            paginator.cacheURL = cacheURL
+            return paginator
+        }
+
+        let first = paginator()
+        first.onChange = { if first.pageCounts.count == 2 { first.cancel() } }
+        first.paginate(layout: layout, appearance: Self.appearance)
+        try await waitUntil(timeout: 20) { first.pageCounts.count == 2 }
+
+        let second = paginator()
+        second.paginate(layout: layout, appearance: Self.appearance)
+        #expect(second.pageCounts == first.pageCounts)
+        try await waitUntil(timeout: 20) { second.isComplete }
+
+        let saved = try String(contentsOf: cacheURL, encoding: .utf8)
+            .replacingOccurrences(of: BKChapterHTMLBuilder.resourcesFingerprint, with: "older-kit")
+        try saved.write(to: cacheURL, atomically: true, encoding: .utf8)
+        let third = paginator()
+        third.paginate(layout: layout, appearance: Self.appearance)
+        #expect(third.pageCounts.isEmpty)
+        #expect(third.latestSavedCounts()?.pageCounts == second.pageCounts)
+        third.cancel()
+    }
+
     /// Search results list exact pages: the paginator finds each match where the reader opens it.
     @Test func searchMatchesAreLocatedOnThePagesTheReaderOpens() async throws {
         let book = try makeBook()

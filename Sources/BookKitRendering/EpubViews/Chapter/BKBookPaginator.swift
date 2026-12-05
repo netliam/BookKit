@@ -75,6 +75,8 @@ final class BKBookPaginator {
     private var lastSearch: [SearchPlace] = []
 
     private let fonts: [BKReaderFont]
+    /// Chapters that failed to load or measure: shown as 1 page, but not saved, so the next open counts them again.
+    private var failedChapters: Set<Int> = []
     /// The off-screen web view never draws a frame, so the readers' wait for one would always run to its
     /// timeout; measuring forces layout anyway, so this only needs to let fonts start loading.
     private static let frameTimeout: TimeInterval = 0.01
@@ -105,6 +107,7 @@ final class BKBookPaginator {
             locatedPages = [:]
             askedPlaces = []
             searchPages = [:]
+            failedChapters = []
             loadCache(layout)
             onChange?()
             if isComplete {
@@ -118,7 +121,9 @@ final class BKBookPaginator {
         locateSearch(lastSearch)
     }
 
+    /// Stops counting and saves the chapters counted so far, so the next open counts only the rest.
     func cancel() {
+        if task != nil, !isComplete, let layout { saveCache(layout) }
         task?.cancel()
         task = nil
         searchTask?.cancel()
@@ -202,6 +207,7 @@ final class BKBookPaginator {
                                                  fixedLayout: book.isFixedLayout(spineIndex: spineIndex),
                                                  fonts: fonts)
             guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView) else {
+                failedChapters.insert(spineIndex)
                 record(1, for: spineIndex)
                 continue
             }
@@ -222,6 +228,7 @@ final class BKBookPaginator {
             await locate(locators?(spineIndex) ?? [], in: spineIndex, webView: webView, isVertical: layout.isVertical)
             guard !Task.isCancelled else { return }
             let count = Int(rawCount ?? "") ?? 1
+            if Int(rawCount ?? "") == nil { failedChapters.insert(spineIndex) }
             columnCounts[spineIndex] = max(1, Int(rawColumns ?? "") ?? count)
             record(count, for: spineIndex)
         }
@@ -240,6 +247,9 @@ final class BKBookPaginator {
     /// One finished count. A file holds the latest few for a book, one per layout.
     private struct SavedCount: Codable {
         let layout: Layout
+        /// The reader's stylesheet and scripts the count was made with; a BookKit update that changes them
+        /// changes the pages.
+        let kit: String
         let pageCounts: [Int: Int]
         let columnCounts: [Int: Int]
         let asked: [LocatedPlace]
@@ -247,6 +257,8 @@ final class BKBookPaginator {
     }
 
     private static let savedLayoutsPerBook = 4
+
+    private static let kitFingerprint = BKChapterHTMLBuilder.resourcesFingerprint
 
     /// Where a book's counts are saved: under Caches, which the system may clear.
     static func cacheURL(bookId: String) -> URL? {
@@ -256,10 +268,10 @@ final class BKBookPaginator {
     }
 
     /// The latest complete saved count of any layout, for estimating pages until this layout is counted.
-    func latestSavedCounts() -> (pageCounts: [Int: Int], columnCounts: [Int: Int])? {
+    func latestSavedCounts() -> (pageCounts: [Int: Int], columnCounts: [Int: Int], located: [LocatedPlace: Int])? {
         guard let saved = savedCounts().first(where: { Set($0.pageCounts.keys) == Set(book.spine.indices) })
         else { return nil }
-        return (saved.pageCounts, saved.columnCounts)
+        return (saved.pageCounts, saved.columnCounts, saved.located)
     }
 
     private func savedCounts() -> [SavedCount] {
@@ -267,13 +279,13 @@ final class BKBookPaginator {
         return (try? JSONDecoder().decode([SavedCount].self, from: data)) ?? []
     }
 
-    /// Takes the saved count for `layout`. Chapters with places the count didn't look for (a new mark)
-    /// are left out, so `run` lays out only those.
+    /// Takes the saved count for `layout`, finished or not. Chapters it lacks, and chapters with places
+    /// it didn't look for (a new mark), are left out, so `run` lays out only those.
     private func loadCache(_ layout: Layout) {
-        guard let saved = savedCounts().first(where: { $0.layout == layout }),
-              Set(saved.pageCounts.keys) == Set(book.spine.indices) else { return }
+        guard let saved = savedCounts().first(where: { $0.layout == layout && $0.kit == Self.kitFingerprint })
+        else { return }
         let asked = Set(saved.asked)
-        for spineIndex in book.spine.indices {
+        for spineIndex in book.spine.indices where saved.pageCounts[spineIndex] != nil {
             let places = (locators?(spineIndex) ?? []).map { LocatedPlace(spineIndex: spineIndex, locator: $0) }
             guard places.allSatisfy(asked.contains) else { continue }
             pageCounts[spineIndex] = saved.pageCounts[spineIndex]
@@ -284,9 +296,13 @@ final class BKBookPaginator {
     }
 
     private func saveCache(_ layout: Layout) {
-        guard let cacheURL else { return }
-        let count = SavedCount(layout: layout, pageCounts: pageCounts, columnCounts: columnCounts,
-                               asked: Array(askedPlaces), located: locatedPages)
+        let keep = { (spineIndex: Int) in !self.failedChapters.contains(spineIndex) }
+        guard let cacheURL, pageCounts.keys.contains(where: keep) else { return }
+        let count = SavedCount(layout: layout, kit: Self.kitFingerprint,
+                               pageCounts: pageCounts.filter { keep($0.key) },
+                               columnCounts: columnCounts.filter { keep($0.key) },
+                               asked: askedPlaces.filter { keep($0.spineIndex) },
+                               located: locatedPages.filter { keep($0.key.spineIndex) })
         let saved = [count] + savedCounts().filter { $0.layout != layout }.prefix(Self.savedLayoutsPerBook - 1)
         guard let data = try? JSONEncoder().encode(saved) else { return }
         try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(),
