@@ -190,6 +190,12 @@ final class BKReaderSettingsViewModel: ObservableObject {
         userPreferences.setThemeColors(themeColors)
     }
 
+    var swipeTurnThreshold: Double { userPreferences.getSwipeTurnThreshold() }
+
+    func setSwipeTurnThreshold(_ threshold: Double) {
+        userPreferences.setValue(key: .swipeTurnThreshold, type: BKSwipeTurn.clamped(threshold))
+    }
+
     func setRotationLock(_ locked: Bool) {
         userPreferences.setValue(key: .rotationLock, type: locked)
         rotationLock = locked

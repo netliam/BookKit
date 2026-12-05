@@ -44,8 +44,6 @@ final class BKPagedReaderController: BKViewController {
         /// How much the page under a turning sheet is darkened (light themes) or lightened (dark).
         static let turnDimLight: Float = 0.18
         static let turnDimDark: Float = 0.12
-        /// A swipe let go past this much of the width finishes the turn; short of it, the page goes back.
-        static let swipeCommitFraction: CGFloat = 0.3
     }
 
     private let book: BKEpubBook
@@ -185,7 +183,7 @@ final class BKPagedReaderController: BKViewController {
     }
 
     /// A horizontal trackpad swipe moves the page with the fingers and turns it when let go past
-    /// `swipeCommitFraction` (with no animation set, it turns once the swipe ends); a mouse wheel turns
+    /// the saved swipe threshold (with no animation set, it turns once the swipe ends); a mouse wheel turns
     /// one page a flick.
     override func scrollWheel(with event: NSEvent) {
         let delta = CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY)
@@ -205,7 +203,7 @@ final class BKPagedReaderController: BKViewController {
         let forward = swipeDelta.width < 0
         if event.phase == .ended || event.phase == .cancelled {
             if let turn, turn.isFollowingSwipe {
-                endTurn(commit: event.phase == .ended && turn.progress >= Constants.swipeCommitFraction)
+                endTurn(commit: event.phase == .ended && turn.progress >= userPreferences.getSwipeTurnThreshold())
             } else if event.phase == .ended, !turnsAnimate, abs(swipeDelta.width) > max(40, abs(swipeDelta.height)) {
                 turnPage(forward: forward)
             }
@@ -379,13 +377,14 @@ final class BKPagedReaderController: BKViewController {
         resetTurnState(of: page.view)
     }
 
-    private func resetTurnState(of view: NSView) {
-        guard let layer = view.layer else { return }
+    private func resetTurnState(of page: NSView) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.removeAllAnimations()
-        layer.transform = CATransform3DIdentity
-        layer.opacity = 1
+        page.layer?.removeAllAnimations()
+        page.frame = view.bounds
+        page.alphaValue = 1
+        page.layer?.cornerRadius = 0
+        page.layer?.masksToBounds = false
         CATransaction.commit()
     }
 
@@ -435,8 +434,12 @@ final class BKPagedReaderController: BKViewController {
             view.addSubview(page.view, positioned: .below, relativeTo: old.view)
         }
         if turn.transition == .slide {
-            turnDim.frame = view.bounds
+            // The whole window, not just this view: the host may inset the reader (e.g. for arrows).
+            turnDim.frame = windowRect
             turnDim.autoresizingMask = [.width, .height]
+            turn.top.layer?.cornerRadius = readerContext.configuration.turningPageCornerRadius
+            turn.top.layer?.cornerCurve = .continuous
+            turn.top.layer?.masksToBounds = true
             turnDim.layer?.backgroundColor = (appearance.isDark ? NSColor.white : NSColor.black).cgColor
             view.addSubview(turnDim, positioned: .below, relativeTo: turn.top)
         }
@@ -467,6 +470,8 @@ final class BKPagedReaderController: BKViewController {
         // A whole turn takes 0.25 s; a swipe let go partway takes the rest of that.
         let duration = max(0.1, 0.25 * Double(abs(target - turn.progress)))
         // From the turn's own state, not the layers': a turn just laid out hasn't been drawn yet.
+        // The page moves by its frame (AppKit's own model, which layout doesn't reset); the animation
+        // on top is additive, from where it was to where it's going.
         let from = turnState(turn, at: turn.progress)
         let state = turnState(turn, at: target)
 
@@ -478,7 +483,7 @@ final class BKPagedReaderController: BKViewController {
             self.finish(turn)
         }
         for (layer, keyPath, fromValue, toValue) in [
-            (turn.top.layer, "transform.translation.x", from.offset as Any, state.offset as Any),
+            (turn.top.layer, "transform.translation.x", from.offset - state.offset as Any, 0 as Any),
             (turn.top.layer, "opacity", from.opacity as Any, state.opacity as Any),
             (turnDim.layer, "opacity", from.dim as Any, state.dim as Any)
         ] {
@@ -486,6 +491,7 @@ final class BKPagedReaderController: BKViewController {
             let animation = CABasicAnimation(keyPath: keyPath)
             animation.fromValue = fromValue
             animation.toValue = toValue
+            animation.isAdditive = keyPath.hasPrefix("transform")
             layer.add(animation, forKey: "bkTurn.\(keyPath)")
         }
         CATransaction.setDisableActions(true)
@@ -498,6 +504,12 @@ final class BKPagedReaderController: BKViewController {
         guard let turn else { return }
         if turn.commits == nil { endTurn(commit: false) }
         finish(turn)
+    }
+
+    /// This view's window, in this view's coordinates (its own bounds when it has no window).
+    private var windowRect: CGRect {
+        guard let content = view.window?.contentView else { return view.bounds }
+        return view.convert(content.bounds, from: content)
     }
 
     private func finish(_ turn: Turn) {
@@ -523,7 +535,8 @@ final class BKPagedReaderController: BKViewController {
     }
 
     private func turnState(_ turn: Turn, at progress: CGFloat) -> TurnState {
-        let width = view.bounds.width
+        // Far enough left that the page's right edge clears the window's left edge.
+        let width = view.bounds.maxX - windowRect.minX
         let dimAmount = appearance.isDark ? Constants.turnDimDark : Constants.turnDimLight
         // How much of the page underneath is covered, from 1 (all) to 0.
         let covered = Float(turn.forward ? 1 - progress : progress)
@@ -537,9 +550,9 @@ final class BKPagedReaderController: BKViewController {
     }
 
     private func apply(_ state: TurnState, to turn: Turn) {
-        turn.top.layer?.setValue(state.offset, forKeyPath: "transform.translation.x")
-        turn.top.layer?.opacity = state.opacity
-        turnDim.layer?.opacity = state.dim
+        turn.top.frame = view.bounds.offsetBy(dx: state.offset, dy: 0)
+        turn.top.alphaValue = CGFloat(state.opacity)
+        turnDim.alphaValue = CGFloat(state.dim)
     }
 
     override func viewDidLayout() {

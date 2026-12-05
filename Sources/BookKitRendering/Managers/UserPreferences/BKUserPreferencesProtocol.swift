@@ -23,6 +23,8 @@ protocol BKUserPreferencesProtocol {
     func getTextLayout() -> BKTextLayout
     /// Whether the reader keeps the orientation it was in.
     func getRotationLock() -> Bool
+    /// How far a trackpad swipe must move the page to turn it (macOS), as a fraction of its width.
+    func getSwipeTurnThreshold() -> Double
     /// The stored font choice: a `BKFontFamily` raw value or a host font's `storageKey`.
     func getFontChoice() -> String
     /// Custom theme colors, keyed by `BKThemeColorStore.key`.
@@ -127,6 +129,11 @@ extension UserDefaults: BKUserPreferencesProtocol {
         layout.characterSpacing = min(max(integer(forKey: Key.characterSpacing.rawValue), steps.lowerBound), steps.upperBound)
         layout.wordSpacing = min(max(integer(forKey: Key.wordSpacing.rawValue), steps.lowerBound), steps.upperBound)
         return layout
+    }
+
+    func getSwipeTurnThreshold() -> Double {
+        BKSwipeTurn.clamped(object(forKey: BKUserPreferences.CacheKey.swipeTurnThreshold.rawValue) as? Double
+                            ?? BKSwipeTurn.defaultThreshold)
     }
 
     func getRotationLock() -> Bool {

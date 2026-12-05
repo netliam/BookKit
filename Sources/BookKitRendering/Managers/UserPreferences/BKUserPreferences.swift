@@ -24,6 +24,7 @@ enum BKUserPreferences {
         case justifyText
         case rotationLock
         case allowSpreads
+        case swipeTurnThreshold
         case characterSpacing
         case wordSpacing
         // Keys kept from when these were stored separately.

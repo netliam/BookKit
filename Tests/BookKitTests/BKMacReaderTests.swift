@@ -160,6 +160,8 @@ struct BKMacReaderTests {
             let subviews = controller.view.subviews
             #expect(subviews.firstIndex(of: second.view)! < subviews.firstIndex(of: first.view)!)
             #expect(subviews.count == 4, "preload, next page, dim, current page")
+            #expect(subviews[2].frame == controller.view.bounds, "the dim covers the window")
+            #expect(first.view.layer?.cornerRadius ?? 0 > 0)
             #expect(translation(of: second.view) == 0)
             try await expectPartway(first.view, between: -width, and: 0)
         } else if transition == .fade {
@@ -167,7 +169,8 @@ struct BKMacReaderTests {
         }
         try await waitUntil(timeout: 2) { first.view.superview == nil }
         #expect(controller.view.subviews.count == 2, "preload and the page")
-        #expect(translation(of: second.view) == 0 && second.view.layer?.opacity ?? 1 == 1)
+        #expect(translation(of: second.view) == 0 && second.view.alphaValue == 1)
+        #expect(first.view.layer?.cornerRadius ?? 0 == 0)
 
         // Back: the previous page comes in from the left over the current one, which stays still.
         try await waitUntil { first.isLoaded }
@@ -192,13 +195,7 @@ struct BKMacReaderTests {
         let first = try #require(controller.currentPage)
         try await waitUntil { first.isLoaded }
 
-        func swipe(_ phase: CGScrollPhase, _ dx: Int32) throws {
-            let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                                          wheel1: 0, wheel2: dx, wheel3: 0))
-            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-            controller.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
-        }
+        func swipe(_ phase: CGScrollPhase, _ dx: Int32) throws { try self.swipe(controller, phase, dx) }
 
         try swipe(.began, 0)
         try swipe(.changed, -60)
@@ -220,15 +217,79 @@ struct BKMacReaderTests {
         #expect(translation(of: second.view) == 0)
     }
 
+    /// With the reader inset in its window (Bow leaves margins for its arrows), the dim still covers
+    /// the window, and the page slides until it clears the window's left edge.
+    @Test func turnsCoverTheWholeWindow() async throws {
+        let book = try makeBook()
+        let controller = BKPagedReaderController(book: book, spineIndex: 0, coords: nil, configId: "mac",
+                                                 appearance: BKReaderAppearance(theme: .original, isDark: false),
+                                                 userPreferences: BKUserPreferencesMock(),
+                                                 readerContext: ReaderContext(book: book)) { _, _ in }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 800),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = NSViewController()
+        host.view = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 800))
+        window.contentViewController = host
+        host.addChild(controller)
+        controller.view.frame = CGRect(x: 50, y: 0, width: 600, height: 800)
+        host.view.addSubview(controller.view)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        controller.view.layoutSubtreeIfNeeded()
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+
+        try swipe(controller, .began, 0)
+        try swipe(controller, .changed, -100)
+        let dim = try #require(controller.view.subviews.first { $0 !== first.view && $0.frame.minX < 0 })
+        #expect(dim.frame == CGRect(x: -50, y: 0, width: 700, height: 800))
+        try swipe(controller, .changed, -600)
+        // All the way: the page's right edge is at the window's left edge, 50 points left of the reader.
+        #expect(first.view.frame.maxX == -50)
+        try swipe(controller, .ended, 0)
+    }
+
+    /// The swipe threshold is the app's to set: at 0.6, half the page isn't enough.
+    @Test func swipeThresholdIsASetting() async throws {
+        let preferences = BKUserPreferencesMock()
+        preferences.swipeTurnThreshold = 0.6
+        let book = try makeBook()
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book), preferences: preferences)
+        defer { window.orderOut(nil) }
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+        let width = controller.view.bounds.width
+        try swipe(controller, .began, 0)
+        try swipe(controller, .changed, Int32(-width / 2))
+        try swipe(controller, .ended, 0)
+        try await waitUntil(timeout: 2) { controller.view.subviews.count == 2 }
+        #expect(controller.currentPage === first)
+
+        try swipe(controller, .began, 0)
+        try swipe(controller, .changed, Int32(-width * 0.7))
+        try swipe(controller, .ended, 0)
+        #expect(controller.currentPage !== first)
+    }
+
+    private func swipe(_ controller: BKPagedReaderController, _ phase: CGScrollPhase, _ dx: Int32) throws {
+        let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                      wheel1: 0, wheel2: dx, wheel3: 0))
+        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+        controller.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
+    }
+
+    /// How far a page is moved from its place, by its frame.
     private func translation(of view: NSView) -> CGFloat {
-        view.layer?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0
+        view.frame.minX - (view.superview?.bounds.minX ?? 0)
     }
 
     /// Midway through a turn the page is on its way, not at either end (a slide, not a jump or a fade).
-    private func expectPartway(_ view: NSView, keyPath: String = "transform.translation.x",
+    private func expectPartway(_ view: NSView, keyPath: String = "x",
                                between low: CGFloat, and high: CGFloat) async throws {
         try await Task.sleep(nanoseconds: 100_000_000)
-        let value = view.layer?.presentation()?.value(forKeyPath: keyPath) as? CGFloat ?? low
+        let presented = view.layer?.presentation()
+        let value = keyPath == "x" ? presented?.frame.minX ?? low : presented?.value(forKeyPath: keyPath) as? CGFloat ?? low
         let margin = (high - low) / 50
         #expect(value > low + margin && value < high - margin, "\(keyPath) \(value)")
     }

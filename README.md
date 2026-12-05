@@ -84,8 +84,10 @@ BookKit also builds as a native macOS (AppKit) package. On a Mac:
 - **EPUB**: the paged reader shows one page (or spread) at a time and turns with ← → space Page Up/Down,
   a horizontal trackpad swipe, the mouse wheel, or a click near the left or right edge. A turn moves one
   sheet of a stack (forward, the page lifts off to the left; back, it comes back in from the left over the
-  current one), with the page underneath dimmed until it's uncovered, or fades. A trackpad swipe moves the page
-  with the fingers and turns it when let go past a third of the way, as the Page Turn setting says (`BKPageTransition` `.slide`,
+  current one), with the page underneath dimmed until it's uncovered, or fades. The page underneath is dimmed across
+  the whole window, and the moving page has rounded corners (`BKReaderConfiguration.turningPageCornerRadius`,
+  to match the window). A trackpad swipe moves the page with the fingers and turns it when let go past
+  `BKReaderController.swipeTurnThreshold` of the page width (0.3 by default, saved, for a resistance setting), as the Page Turn setting says (`BKPageTransition` `.slide`,
   `.fade` or `.none`; slide by default, also `BKReaderController.pageTransition`). Jumps from the contents,
   search or a mark, and Reduce Motion, swap at once. The scrolling (vertical) mode shows the current chapter and
   moves to the next or previous one when you keep scrolling past its end.

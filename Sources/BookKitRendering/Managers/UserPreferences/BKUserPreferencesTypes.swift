@@ -322,6 +322,16 @@ public enum BKPageTransition: String, Sendable {
 // MARK: - Text layout
 
 /// Line spacing, a setting in Books' Customize. `original` keeps the book's own.
+/// A trackpad swipe turning the page on macOS: it turns once let go past `threshold` of the page width.
+enum BKSwipeTurn {
+    static let defaultThreshold = 0.3
+    static let thresholds = 0.05...0.9
+
+    static func clamped(_ threshold: Double) -> Double {
+        min(max(threshold, thresholds.lowerBound), thresholds.upperBound)
+    }
+}
+
 /// When the reader shows two pages side by side (EPUB columns, PDF two-up).
 public enum BKSpreadMode: String, CaseIterable, Sendable {
     /// On pages at least 800 points wide (iPad landscape, Mac windows).

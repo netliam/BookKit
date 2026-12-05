@@ -18,6 +18,7 @@ final class BKUserPreferencesMock: BKUserPreferencesProtocol {
     var lastAnnotationStyle: BKAnnotationStyle?
     var lastHighlightColors: [BKAnnotationStyle: String] = [:]
     var pageTransition = BKPageTransition.standard
+    var swipeTurnThreshold = BKSwipeTurn.defaultThreshold
 
     func setValue(key: BKUserPreferences.CacheKey, type: Any) {}
     func getFontSize() -> BKFontSize {
@@ -54,6 +55,10 @@ final class BKUserPreferencesMock: BKUserPreferencesProtocol {
 
     func getTextLayout() -> BKTextLayout {
         textLayout
+    }
+
+    func getSwipeTurnThreshold() -> Double {
+        swipeTurnThreshold
     }
 
     func getRotationLock() -> Bool {

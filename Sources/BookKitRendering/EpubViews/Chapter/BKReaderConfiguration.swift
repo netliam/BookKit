@@ -32,6 +32,14 @@ public struct BKReaderConfiguration {
     public var showsBrightness = bkIsTouchPlatform
     /// When off, pages slide and the Page Turn setting is hidden.
     public var allowsPageCurl = true
+    /// Corner radius of a page while it slides on macOS, to match the window's corners (macOS doesn't
+    /// say what they are). 26 points on macOS 26 and later, 10 before.
+    public var turningPageCornerRadius: CGFloat = {
+        #if os(macOS)
+        if #available(macOS 26, *) { return 26 }
+        #endif
+        return 10
+    }()
 
     /// Closes the reader. `nil` dismisses it (it was pushed or presented); set it when the reader
     /// has a window of its own (e.g. `openWindow` on Mac).

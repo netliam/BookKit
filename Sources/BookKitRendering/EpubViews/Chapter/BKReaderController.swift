@@ -343,6 +343,13 @@ public final class BKReaderController: ObservableObject {
         get { settingsModel?.rotationLock ?? false }
         set { settingsModel?.setRotationLock(newValue) }
     }
+    /// How much effort a trackpad swipe takes to turn the page (macOS): the fraction of the page's width
+    /// it must be dragged before letting go turns it, from 0.05 to 0.9 (0.3 by default). Saved like the
+    /// other settings, for a "Swipe Resistance" control in the app's own settings.
+    public var swipeTurnThreshold: Double {
+        get { settingsModel?.swipeTurnThreshold ?? BKSwipeTurn.defaultThreshold }
+        set { settingsModel?.setSwipeTurnThreshold(newValue) }
+    }
 }
 
 // MARK: - Built-in panels anywhere
