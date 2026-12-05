@@ -42,6 +42,13 @@ struct BKJSONReaderStoreTests {
         #expect(reloaded.lastError == nil)
     }
 
+    /// Chapters with encoded file names used to be saved under the encoded id; they still match.
+    @Test func highlightsSavedUnderAnEncodedChapterIdStillMatch() async {
+        let store = BKJSONReaderStore(directory: directory)
+        await store.save(highlight("a", chapterId: "My%20Ch.xhtml"))
+        #expect(await store.highlights(bookId: "urn:isbn:978-0", chapterId: "My Ch.xhtml").map(\.uuid) == ["a"])
+    }
+
     @Test func savingTheSameUUIDUpdatesInPlace() async {
         let store = BKJSONReaderStore(directory: directory)
         await store.save(highlight("a"))

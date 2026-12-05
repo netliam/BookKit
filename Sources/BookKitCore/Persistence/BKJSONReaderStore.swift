@@ -58,7 +58,8 @@ public final class BKJSONReaderStore: BKHighlightStoreProtocol, BKReadingPositio
     }
 
     public func highlights(bookId: String, chapterId: String) async -> [BKHighlight] {
-        record(for: bookId).highlights.filter { $0.chapterId == chapterId }
+        // Before 0.4.8 chapters with encoded file names ("My%20Ch.xhtml") were saved under the encoded id.
+        record(for: bookId).highlights.filter { $0.chapterId == chapterId || $0.chapterId.removingPercentEncoding == chapterId }
     }
 
     public func delete(uuid: String) async {
