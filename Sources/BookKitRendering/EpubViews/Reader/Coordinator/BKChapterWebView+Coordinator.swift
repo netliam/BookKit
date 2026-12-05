@@ -108,7 +108,6 @@ extension BKChapterWebView {
         @MainActor
         private func setInteractivity(_ enabled: Bool, on webView: WKWebView?, animated: Bool = true) {
             guard let webView else { return }
-            onAction(.canTouch(enable: enabled))
             webView.bkFade(to: enabled ? 1 : 0, duration: animated ? Constants.fadeDuration : 0)
         }
 

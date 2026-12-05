@@ -736,7 +736,6 @@ final class BKPagedReaderController: BKViewController {
         cachedPages = [page]
         pageViewController.setViewControllers([page], direction: .forward, animated: false)
         #endif
-        onAction(.canTouch(enable: false), page.chapterURL)
         onAction(.spineDidChange(spineIndex: spineIndex), page.chapterURL)
     }
 
@@ -884,10 +883,8 @@ final class BKPagedReaderController: BKViewController {
 
         guard let pageIndex = current.pageIndex, let pageCount = current.pageCount else {
             // Still paginating; `pageDidLoad` finishes the job.
-            onAction(.canTouch(enable: false), chapterURL)
             return
         }
-        onAction(.canTouch(enable: true), chapterURL)
         onAction(.currentPage(index: pageIndex + 1, totalPages: pageCount, spineIndex: current.spineIndex),
                  chapterURL)
         preloadNeighbours(of: current)

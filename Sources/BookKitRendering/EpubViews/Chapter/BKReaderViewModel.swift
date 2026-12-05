@@ -52,7 +52,6 @@ final class BKReaderViewModel: ObservableObject {
 
     @Published var totalPages: Int = 1
     @Published var currentPage: Int = 1
-    @Published var canTouch: Bool = true
 
     @Published var showSettings: Bool = false
 
@@ -165,7 +164,6 @@ final class BKReaderViewModel: ObservableObject {
         // Defaults
         self.totalPages = 1
         self.currentPage = 1
-        self.canTouch = true
         self.showSettings = false
         self.showContents = false
         self.paginator = BKBookPaginator(book: book, userPreferences: userPreferencesProtocol,
@@ -520,9 +518,6 @@ final class BKReaderViewModel: ObservableObject {
         case let .currentPage(index, totalPages, spineIndex):
             handleCurrentPage(index: index, totalPages: totalPages, in: spineIndex)
 
-        case let .canTouch(enabled):
-            updateTouch(enabled)
-
         case let .coordsFirstNodeOfPage(_, spineIndex, coords, isBookMark):
             handleCoords(spineIndex: spineIndex, coords: coords, chapterURL: chapterURL, isBookMark: isBookMark)
 
@@ -582,13 +577,6 @@ final class BKReaderViewModel: ObservableObject {
         checkCurrentPageBookmarks()
     }
 
-    @MainActor
-    private func updateTouch(_ enabled: Bool) {
-        Task {
-            self.canTouch = enabled
-        }
-    }
-
     private func handleCoords(spineIndex: Int,
                               coords: String,
                               chapterURL: URL?,
@@ -633,16 +621,6 @@ final class BKReaderViewModel: ObservableObject {
 
     var gesture: DragGesture? {
         bookOrientation == .vertical ? DragGesture() : nil
-    }
-
-    @MainActor
-    func updateCurrentPage() {
-        defer {
-            previousSelection = currentSelection
-        }
-        chapterViewModels[currentSelection]?.updateCurrentPage(
-            target: currentSelection < previousSelection ? currentSelection : nil
-        )
     }
 
     @MainActor

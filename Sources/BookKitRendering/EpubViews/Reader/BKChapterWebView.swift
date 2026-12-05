@@ -12,7 +12,6 @@ import BookKitCore
 enum BKChapterViewAction {
     case totalPageCount(count: Int, spineIndex: Int)
     case currentPage(index: Int, totalPages: Int, spineIndex: Int)
-    case canTouch(enable: Bool)
     case coordsFirstNodeOfPage(orientation: BKBookrOrientation, spineIndex: Int, coords: String, isBookMark: Bool)
     case navigateToNextChapter
     case navigateToPreviousChapter
@@ -143,7 +142,6 @@ struct BKChapterWebView {
             webView.loadHTMLString(htmlContent, baseURL: viewModel.chapterURL.deletingLastPathComponent())
             context.coordinator.currentChapterURL = viewModel.chapterURL
             webView.bkFade(to: 0, duration: BKChapterWebView.Constants.fadeDuration)
-            viewModel.onAction(.canTouch(enable: false))
         }
         context.coordinator.readAccessURL = viewModel.readAccessURL
     }
