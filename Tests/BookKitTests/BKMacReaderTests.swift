@@ -35,11 +35,11 @@ struct BKMacReaderTests {
     }
 
     /// Chapter 0 spans several pages; chapter 1 fits on one.
-    private func makeBook() throws -> BKEpubBook {
+    private static let paragraph = "<p>\(String(repeating: "Call me Ishmael. Some years ago, never mind how long precisely. ", count: 12))</p>"
+
+    private func makeBook(bodies: [String] = [String(repeating: paragraph, count: 20), "<p>Short chapter.</p>"]) throws -> BKEpubBook {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("OEBPS/Text"), withIntermediateDirectories: true)
-        let paragraph = "<p>\(String(repeating: "Call me Ishmael. Some years ago, never mind how long precisely. ", count: 12))</p>"
-        let bodies = [String(repeating: paragraph, count: 20), "<p>Short chapter.</p>"]
         var manifest: [BKManifestItem] = []
         var spine: [BKSpineItem] = []
         for (index, body) in bodies.enumerated() {
@@ -68,15 +68,16 @@ struct BKMacReaderTests {
     }
 
     private func makeReader(book: BKEpubBook, context: ReaderContext,
-                            preferences: BKUserPreferencesMock = BKUserPreferencesMock()) -> (BKPagedReaderController, NSWindow) {
+                            preferences: BKUserPreferencesMock = BKUserPreferencesMock(),
+                            width: CGFloat = 600) -> (BKPagedReaderController, NSWindow) {
         let controller = BKPagedReaderController(book: book, spineIndex: 0, coords: nil, configId: "mac",
                                                  appearance: BKReaderAppearance(theme: .original, isDark: false),
                                                  userPreferences: preferences,
                                                  readerContext: context) { _, _ in }
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 800),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 800),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentViewController = controller
-        window.setContentSize(CGSize(width: 600, height: 800))
+        window.setContentSize(CGSize(width: width, height: 800))
         window.orderFront(nil)
         controller.view.layoutSubtreeIfNeeded()
         return (controller, window)
@@ -353,6 +354,44 @@ struct BKMacReaderTests {
 
         try await waitUntil { controller.currentPage !== first && controller.currentPage?.isLoaded == true }
         try await waitUntil { cover() == nil }
+    }
+
+    /// On a spread, a chapter ending on the left-hand page lets the next start on the right, as
+    /// pages pair up across the book; turning carries on from there and back.
+    @Test func aChapterEndingOnTheLeftSharesItsSpreadWithTheNext() async throws {
+        let book = try makeBook(bodies: ["<p>One page.</p>", String(repeating: Self.paragraph, count: 20)])
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book), width: 1100)
+        defer { window.orderOut(nil) }
+
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+        #expect(first.columnsPerScreen == 2)
+        let next = try #require(first.companion)
+        #expect(next.spineIndex == 1 && next.companionSide == .right)
+        try await waitUntil { next.isLoaded }
+        #expect(first.companion === next, "it fits: chapter 2 starts after a blank column")
+        #expect(next.shift == 1)
+        #expect(controller.currentSpread?.columns == 1...1 && controller.currentSpread?.edge == 1)
+
+        // Forward: chapter 2's pages 2 and 3, the first already shown.
+        controller.turnPage(forward: true)
+        let second = try #require(controller.currentPage)
+        try await waitUntil { second.isLoaded }
+        #expect(second.spineIndex == 1 && second.pageIndex == 1)
+        #expect(second.companion == nil)
+        #expect(controller.currentSpread?.columns == 2...3)
+
+        // Back: the same shared spread, now held by chapter 2.
+        controller.turnPage(forward: false)
+        let back = try #require(controller.currentPage)
+        try await waitUntil { back.isLoaded && back.companion?.isLoaded == true }
+        #expect(back.spineIndex == 1 && back.pageIndex == 0)
+        #expect(back.companion?.spineIndex == 0 && back.companion?.companionSide == .left)
+        #expect(controller.currentSpread?.columns == 1...1 && controller.currentSpread?.edge == -1)
+
+        // The start of the book.
+        controller.turnPage(forward: false)
+        #expect(controller.currentPage === back)
     }
 
     /// A page whose web view changes size while the reader's doesn't (here its safe area moves, as

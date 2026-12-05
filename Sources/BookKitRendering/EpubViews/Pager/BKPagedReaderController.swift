@@ -22,6 +22,9 @@ protocol BKPagedReaderNavigating: AnyObject {
     func turnPage(forward: Bool)
     /// Pages of the chapter on screen counting each column of a spread; `nil` until laid out.
     var currentColumnCount: Int? { get }
+    /// The chapter's pages on screen (1-based, each column a page), and whether the spread also
+    /// shows the previous chapter's last page (-1) or the next chapter's first (1).
+    var currentSpread: (columns: ClosedRange<Int>, edge: Int)? { get }
     /// Page (0-based, in its chapter) that a saved position falls on, using the page on screen.
     func pageIndex(forCoords coords: String) async -> Int?
     func saveBookmark()
@@ -88,6 +91,13 @@ final class BKPagedReaderController: BKViewController {
     /// Page count per spine index for the current layout. Lets the data source answer page turns
     /// before the current page has finished paginating (e.g. when flipping quickly).
     private var pageCounts: [Int: Int] = [:]
+    /// Columns per spine index for the current layout, from pages that have loaded.
+    private var loadedColumnCounts: [Int: Int] = [:]
+    /// Whether each chapter starts on the right-hand page of a spread (1) or the left (0), once
+    /// decided; kept until the layout changes so turning back and forth pairs pages the same way.
+    private var shifts: [Int: Int] = [:]
+    /// The whole-book count's columns per chapter for the current layout (complete or not).
+    var bookColumnCounts: [Int: Int] = [:]
 
     private var configId: String
     private var appearance: BKReaderAppearance
@@ -403,6 +413,11 @@ final class BKPagedReaderController: BKViewController {
     private var isTurningPage = false
 
     var currentColumnCount: Int? { currentPage?.columnCount }
+
+    var currentSpread: (columns: ClosedRange<Int>, edge: Int)? {
+        guard let page = currentPage, let columns = page.visibleColumns else { return nil }
+        return (columns, page.companion.map { $0.companionSide == .left ? -1 : 1 } ?? 0)
+    }
 
     /// Turns the page with the current transition (curl or slide), like a swipe would.
     func turnPage(forward: Bool) {
@@ -781,6 +796,8 @@ final class BKPagedReaderController: BKViewController {
             cachedPages = []
             recycledWebViews = []
             pageCounts = [:]
+            loadedColumnCounts = [:]
+            shifts = [:]
         } else {
             discardCachedPages()
         }
@@ -819,7 +836,8 @@ final class BKPagedReaderController: BKViewController {
 
     // MARK: - Pages
 
-    private func makePage(spineIndex: Int, target: BKPageTarget) -> BKPageWebViewController {
+    private func makePage(spineIndex: Int, target: BKPageTarget,
+                          companionSide: BKPageWebViewController.Side? = nil) -> BKPageWebViewController {
         let chapterURL = book.chapterURL(forSpineIndex: spineIndex)
         let page = BKPageWebViewController(
             book: book,
@@ -828,6 +846,8 @@ final class BKPagedReaderController: BKViewController {
             userPreferences: userPreferences,
             readerContext: readerContext,
             appearance: appearance,
+            leadColumn: shift(for: spineIndex) == 1,
+            companionSide: companionSide,
             recycled: takeRecycledWebView(preferring: spineIndex)
         ) { [weak self] action in
             self?.onAction(action, chapterURL)
@@ -836,9 +856,51 @@ final class BKPagedReaderController: BKViewController {
         return page
     }
 
+    // MARK: Spreads across chapters
+
+    /// Whether a chapter starts on the right-hand page of a spread: pages pair up across the book,
+    /// so it does when the pages before it add up to an odd number. Decided from a neighbour already
+    /// decided, else from the whole-book count, else on the left.
+    private func shift(for spineIndex: Int) -> Int {
+        if let shift = shifts[spineIndex] { return shift }
+        let columns = { (index: Int) in self.loadedColumnCounts[index] ?? self.bookColumnCounts[index] }
+        let shift: Int
+        if spineIndex == 0 {
+            shift = 0
+        } else if let before = shifts[spineIndex - 1], let count = columns(spineIndex - 1) {
+            shift = (before + count) % 2
+        } else if let after = shifts[spineIndex + 1], let count = columns(spineIndex) {
+            shift = (after + count) % 2
+        } else {
+            let counts = (0..<spineIndex).compactMap(columns)
+            shift = counts.count == spineIndex ? counts.reduce(0, +) % 2 : 0
+        }
+        shifts[spineIndex] = shift
+        return shift
+    }
+
+    /// Fills a spread's empty side with the neighbouring chapter: a chapter starting on the right
+    /// shows the previous one's last page on the left, and one ending on the left the next one's first.
+    private func addCompanionIfNeeded(to page: BKPageWebViewController) {
+        guard page.companionSide == nil, page.companion == nil, page.isLoaded,
+              page.columnsPerScreen == 2 else { return }
+        if page.pageIndex == 0, page.shift == 1, page.spineIndex > 0 {
+            page.setCompanion(makePage(spineIndex: page.spineIndex - 1, target: .last, companionSide: .left))
+        } else if page.endsOnLeft, page.spineIndex + 1 < book.spine.count, shift(for: page.spineIndex + 1) == 1 {
+            page.setCompanion(makePage(spineIndex: page.spineIndex + 1, target: .index(0), companionSide: .right))
+        }
+    }
+
     /// Spine index and target of the page after `page`, or `nil` at the end of the book
     /// (or while `page` is still paginating and its chapter's page count isn't known yet).
     private func spec(after page: BKPageWebViewController) -> (spineIndex: Int, target: BKPageTarget)? {
+        // The next chapter's first page is already on screen, on the right.
+        if let companion = page.companion, companion.companionSide == .right {
+            let count = companion.pageCount ?? pageCounts[companion.spineIndex] ?? 2
+            if count > 1 { return (companion.spineIndex, .index(1)) }
+            guard companion.spineIndex + 1 < book.spine.count else { return nil }
+            return (companion.spineIndex + 1, .index(0))
+        }
         guard let pageCount = page.pageCount ?? pageCounts[page.spineIndex],
               let pageIndex = page.expectedPageIndex(knownPageCount: pageCount) else { return nil }
         if pageIndex + 1 < pageCount {
@@ -850,6 +912,16 @@ final class BKPagedReaderController: BKViewController {
 
     /// Spine index and target of the page before `page`, or `nil` at the start of the book.
     private func spec(before page: BKPageWebViewController) -> (spineIndex: Int, target: BKPageTarget)? {
+        // The previous chapter's last page is already on screen, on the left.
+        if let companion = page.companion, companion.companionSide == .left {
+            guard let count = companion.pageCount ?? pageCounts[companion.spineIndex] else {
+                return (companion.spineIndex, .last)
+            }
+            if count > 1 { return (companion.spineIndex, .index(count - 2)) }
+            guard companion.spineIndex > 0 else { return nil }
+            let previousSpine = companion.spineIndex - 1
+            return (previousSpine, pageCounts[previousSpine].map { .index($0 - 1) } ?? .last)
+        }
         guard let pageIndex = page.expectedPageIndex(knownPageCount: pageCounts[page.spineIndex]) else { return nil }
         if pageIndex > 0 {
             return (page.spineIndex, .index(pageIndex - 1))
@@ -911,6 +983,10 @@ final class BKPagedReaderController: BKViewController {
     }
 
     private func recycle(_ page: BKPageWebViewController) {
+        if let companion = page.companion {
+            page.setCompanion(nil)
+            recycle(companion)
+        }
         guard let recycled = page.relinquishWebView() else { return }
         recycledWebViews.insert(recycled, at: 0)
         if recycledWebViews.count > maxRecycledWebViews {
@@ -1068,6 +1144,19 @@ extension BKPagedReaderController: BKPageWebViewControllerDelegate {
         if let pageCount = page.pageCount {
             pageCounts[page.spineIndex] = pageCount
         }
+        if let columns = page.columnCount {
+            loadedColumnCounts[page.spineIndex] = columns
+        }
+        if let side = page.companionSide {
+            // Laid out unlike its neighbour expected (their counts disagreed): it would overlap the
+            // text on the other side, so leave that side blank instead.
+            let fits = side == .left ? page.endsOnLeft : page.pageIndex == 0 && page.shift == 1
+            if !fits, let owner = page.parent as? BKPageWebViewController, owner.companion === page {
+                owner.setCompanion(nil)
+            }
+            return
+        }
+        addCompanionIfNeeded(to: page)
         guard page === currentPage else { return }
         #if os(macOS)
         uncoverPage()
@@ -1082,8 +1171,13 @@ extension BKPagedReaderController: BKPageWebViewControllerDelegate {
         #endif
     }
 
+    /// Cached pages and the companions sharing their spreads.
+    private var allPages: [BKPageWebViewController] {
+        cachedPages + cachedPages.compactMap(\.companion)
+    }
+
     func page(_ page: BKPageWebViewController, didSave highlight: BKHighlight) {
-        for sibling in cachedPages where sibling !== page && sibling.spineIndex == page.spineIndex {
+        for sibling in allPages where sibling !== page && sibling.spineIndex == page.spineIndex {
             sibling.applyHighlight(highlight)
         }
         // Recycled web views keep their DOM, so they must stay in sync too.
@@ -1093,7 +1187,7 @@ extension BKPagedReaderController: BKPageWebViewControllerDelegate {
     }
 
     func page(_ page: BKPageWebViewController, didDeleteHighlightWith uuid: String) {
-        for sibling in cachedPages where sibling !== page && sibling.spineIndex == page.spineIndex {
+        for sibling in allPages where sibling !== page && sibling.spineIndex == page.spineIndex {
             sibling.removeHighlight(uuid: uuid)
         }
         for recycled in recycledWebViews where recycled.spineIndex == page.spineIndex {
@@ -1151,6 +1245,7 @@ struct BKPagedReaderView {
     }
 
     func update(_ controller: BKPagedReaderController) {
+        controller.bookColumnCounts = viewModel.bookColumnCounts
         controller.apply(configId: viewModel.pagedConfigId, appearance: viewModel.appearance)
         let lineFocus = viewModel.lineFocusSettings
         controller.applyLineFocus(enabled: lineFocus.enabled, style: lineFocus.style)

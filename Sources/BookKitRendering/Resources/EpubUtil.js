@@ -107,7 +107,21 @@
 
         // Leave a small safe inset to avoid clipping descenders at the bottom
         const safeBottomInset = 28;
-        d.style.height = `${Math.max(0, ourH - safeBottomInset)}px`;
+        const columnHeight = Math.max(0, ourH - safeBottomInset);
+        d.style.height = `${columnHeight}px`;
+        // A blank first column, so the chapter starts on the right-hand page of a spread (the one
+        // before ended on a left-hand page). Drawn by ::before, which positions and CFIs never see.
+        let lead = document.getElementById('bk-lead-column');
+        if (window.bkLeadColumn && perPage === 2) {
+            if (!lead) {
+                lead = document.createElement('style');
+                lead.id = 'bk-lead-column';
+                document.head.appendChild(lead);
+            }
+            lead.textContent = `body::before { content: ""; display: block; height: ${columnHeight}px; }`;
+        } else if (lead) {
+            lead.remove();
+        }
         // Fill each column to the bottom before starting the next. The default, balance, spreads the
         // text evenly over every column, so all of them end short when the count is rounded up.
         d.style.columnFill = 'auto';

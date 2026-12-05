@@ -226,7 +226,27 @@ extension WebKitBackedTests {
             return (pages, columns)
         }
 
-        private func paginated(paragraphs: Int, ending: String = "", width: CGFloat = 900) async throws -> WKWebView {
+        /// A lead column leaves the first page blank, so the chapter starts on the right-hand page,
+        /// and is counted apart from the chapter's own pages.
+        @Test func aLeadColumnStartsTheChapterOnTheRight() async throws {
+            let plain = try await paginated(paragraphs: 25)
+            let led = try await paginated(paragraphs: 25, leadColumn: true)
+            let firstText = """
+            (function () {
+                const range = document.createRange();
+                range.selectNodeContents(document.querySelector('p').firstChild);
+                return String(range.getClientRects()[0].left + window.scrollX);
+            })()
+            """
+            let plainLeft = Double(try #require(try await plain.evaluateJavaScript(firstText) as? String)) ?? -1
+            let ledLeft = Double(try #require(try await led.evaluateJavaScript(firstText) as? String)) ?? -1
+            #expect(plainLeft < 450 && ledLeft >= 450, "\(plainLeft), \(ledLeft)")
+            let columns = { (webView: WKWebView) in Int(try #require(try await webView.evaluateJavaScript("getColumnCount()") as? String)) ?? 0 }
+            #expect(try await columns(led) == (try await columns(plain)) + 1)
+        }
+
+        private func paginated(paragraphs: Int, ending: String = "", width: CGFloat = 900,
+                               leadColumn: Bool = false) async throws -> WKWebView {
             let script = try String(contentsOf: Self.util, encoding: .utf8)
             let body = String(repeating: "<p>The lighthouse keeper wrote in the log every night, whatever the weather.</p>",
                               count: paragraphs) + ending
@@ -238,7 +258,7 @@ extension WebKitBackedTests {
             let loader = BKPageLoader()
             webView.navigationDelegate = loader
             _ = await loader.load(html, baseURL: FileManager.default.temporaryDirectory, in: webView)
-            _ = try await webView.evaluateJavaScript("applyHorizontalPagination()")
+            _ = try await webView.evaluateJavaScript("window.bkLeadColumn = \(leadColumn); applyHorizontalPagination()")
             return webView
         }
 

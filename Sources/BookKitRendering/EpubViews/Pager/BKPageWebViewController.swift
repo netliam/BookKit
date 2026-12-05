@@ -84,15 +84,31 @@ final class BKPageWebViewController: BKViewController {
         let pageCount: Int
         let columnCount: Int?
         let layoutSize: CGSize
+        let leadColumn: Bool
+        let columnsPerScreen: Int
     }
+
+    /// Which side of a spread a companion page fills.
+    enum Side { case left, right }
 
     let spineIndex: Int
     let target: BKPageTarget
+    /// Starts the chapter on the right-hand page of a spread, after a blank first column.
+    let leadColumn: Bool
+    /// Set on a page shown inside another's spread (see `companion`): it fills only this side.
+    let companionSide: Side?
     /// 0-based page within the chapter. `nil` until the chapter has been paginated.
     private(set) var pageIndex: Int?
     private(set) var pageCount: Int?
-    /// Pages counting each column of a spread (see `getColumnCount` in EpubUtil.js).
+    /// Pages counting each column of a spread (see `getColumnCount` in EpubUtil.js), without a lead column.
     private(set) var columnCount: Int?
+    /// 2 for a spread, else 1. Known once loaded.
+    private(set) var columnsPerScreen = 1
+    /// The blank first column in use: 1 when `leadColumn` is set and pages are spreads.
+    var shift: Int { leadColumn && columnsPerScreen == 2 ? 1 : 0 }
+    /// The neighbouring chapter's page filling the empty side of this spread: the previous chapter's
+    /// last page on the left, or the next chapter's first on the right.
+    private(set) var companion: BKPageWebViewController?
     var isLoaded: Bool { pageIndex != nil }
 
     weak var delegate: BKPageWebViewControllerDelegate?
@@ -123,12 +139,16 @@ final class BKPageWebViewController: BKViewController {
          userPreferences: BKUserPreferencesProtocol,
          readerContext: any BKChapterReaderContextProtocol,
          appearance: BKReaderAppearance,
+         leadColumn: Bool = false,
+         companionSide: Side? = nil,
          recycled: RecycledWebView? = nil,
          onAction: @escaping (BKChapterViewAction) -> Void) {
         self.book = book
         self.appearance = appearance
         self.spineIndex = spineIndex
         self.target = target
+        self.leadColumn = leadColumn
+        self.companionSide = companionSide
         self.userPreferences = userPreferences
         self.readerContext = readerContext
         self.recycled = recycled
@@ -143,6 +163,43 @@ final class BKPageWebViewController: BKViewController {
 
     var chapterURL: URL? {
         book.chapterURL(forSpineIndex: spineIndex)
+    }
+
+    /// Columns of the chapter on this page (1-based), leaving out blank ones.
+    var visibleColumns: ClosedRange<Int>? {
+        guard let pageIndex, let columnCount else { return nil }
+        let first = pageIndex * columnsPerScreen + 1 - shift
+        let last = min(first + columnsPerScreen - 1, columnCount)
+        return max(1, first)...max(1, first, last)
+    }
+
+    /// The last page of a spread whose right-hand side is blank: the next chapter can start there.
+    var endsOnLeft: Bool {
+        guard columnsPerScreen == 2, let pageIndex, let pageCount, let columnCount else { return false }
+        return pageIndex == pageCount - 1 && (shift + columnCount) % 2 == 1
+    }
+
+    /// Shows `page` in this spread's empty side, or removes the one there.
+    func setCompanion(_ page: BKPageWebViewController?) {
+        guard page !== companion else { return }
+        if let companion {
+            companion.view.removeFromSuperview()
+            companion.removeFromParent()
+        }
+        companion = page
+        guard let page else { return }
+        addChild(page)
+        page.view.frame = view.bounds
+        #if os(macOS)
+        page.view.autoresizingMask = [.width, .height]
+        view.addSubview(page.view)
+        page.view.layoutSubtreeIfNeeded()
+        #else
+        page.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(page.view)
+        page.didMove(toParent: self)
+        page.view.layoutIfNeeded()
+        #endif
     }
 
     /// The page index this page will show, if it can be known before loading finishes.
@@ -176,16 +233,15 @@ final class BKPageWebViewController: BKViewController {
 
     // MARK: - Lifecycle
 
-    #if os(macOS)
     override func loadView() {
-        view = NSView()
+        view = BKPageRootView()
     }
-    #endif
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // The page (and so the page curl) covers the whole screen; only the text is inset.
-        view.bkBackgroundColor = appearance.uiBackgroundColor
+        // The page (and so the page curl) covers the whole screen; only the text is inset. A
+        // companion is see-through, over the page whose spread it shares.
+        view.bkBackgroundColor = companionSide == nil ? appearance.uiBackgroundColor : .clear
 
         let webView = recycled?.webView ?? makeWebView()
         attach(webView)
@@ -227,6 +283,7 @@ final class BKPageWebViewController: BKViewController {
         // Pagination depends on the web view's final size, so only load once it has been laid out.
         startLoadingIfNeeded()
         noteResize()
+        limitHitsToSide()
     }
     #else
     override func viewDidLayoutSubviews() {
@@ -234,8 +291,19 @@ final class BKPageWebViewController: BKViewController {
         // Pagination depends on the web view's final size, so only load once it has been laid out.
         startLoadingIfNeeded()
         noteResize()
+        limitHitsToSide()
     }
     #endif
+
+    /// A companion takes clicks and touches only on its side, leaving the other to the page under it.
+    private func limitHitsToSide() {
+        guard let companionSide, let webView, let root = view as? BKPageRootView else { return }
+        let split = webView.frame.midX
+        let bounds = view.bounds
+        root.hitArea = companionSide == .left
+            ? CGRect(x: bounds.minX, y: bounds.minY, width: split - bounds.minX, height: bounds.height)
+            : CGRect(x: split, y: bounds.minY, width: bounds.maxX - split, height: bounds.height)
+    }
 
     private func makeWebView() -> BKWebView {
         let config = WKWebViewConfiguration()
@@ -282,21 +350,30 @@ final class BKPageWebViewController: BKViewController {
         #if os(macOS)
         // The page never scrolls itself; scrolls and page keys turn pages instead.
         webView.onScrollWheel = { [weak self] event in
-            self?.parent?.scrollWheel(with: event)
+            self?.pager?.scrollWheel(with: event)
             return true
         }
         webView.onKeyDown = { [weak self] event in
-            (self?.parent as? BKPagedReaderController)?.handlePageKey(event) ?? false
+            self?.pager?.handlePageKey(event) ?? false
         }
         #else
         webView.scrollView.delegate = self
         #endif
         webView.bkAlpha = 0
-        webView.setLineFocus(enabled: userPreferences.getLineFocus() && readerContext.configuration.showsLineGuide,
+        // A companion's half page has no line guide of its own.
+        webView.setLineFocus(enabled: companionSide == nil && userPreferences.getLineFocus()
+                                 && readerContext.configuration.showsLineGuide,
                              appearance: appearance,
                              style: userPreferences.getLineFocusStyle(),
                              textTrailingInset: BKReaderChrome.columnGap)
     }
+
+    #if os(macOS)
+    /// The reader this page is in, directly or as a companion.
+    private var pager: BKPagedReaderController? {
+        (parent as? BKPagedReaderController) ?? (parent?.parent as? BKPagedReaderController)
+    }
+    #endif
 
     /// Hands the web view over for reuse. Only loaded pages give one up, so no pagination task can
     /// still be driving it. The page must not be shown again afterwards.
@@ -306,7 +383,9 @@ final class BKPageWebViewController: BKViewController {
                                        spineIndex: spineIndex,
                                        pageCount: pageCount,
                                        columnCount: columnCount,
-                                       layoutSize: webView.bounds.size)
+                                       layoutSize: webView.bounds.size,
+                                       leadColumn: leadColumn,
+                                       columnsPerScreen: columnsPerScreen)
         webView.navigationDelegate = nil
         #if os(macOS)
         webView.onScrollWheel = nil
@@ -347,10 +426,12 @@ final class BKPageWebViewController: BKViewController {
             return
         }
         // Same chapter, same size: the DOM is already paginated and highlighted, just move to our page.
-        if let recycled, recycled.spineIndex == spineIndex, recycled.layoutSize == webView.bounds.size {
+        if let recycled, recycled.spineIndex == spineIndex, recycled.layoutSize == webView.bounds.size,
+           recycled.leadColumn == leadColumn {
             self.recycled = nil
             // paginate() is skipped, and it's what counts the columns.
             columnCount = recycled.columnCount
+            columnsPerScreen = recycled.columnsPerScreen
             Task { [weak self] in
                 await self?.showPage(count: recycled.pageCount, highlightsLoaded: true)
             }
@@ -370,12 +451,17 @@ final class BKPageWebViewController: BKViewController {
 
         // Pagination measures the body height, so web fonts must be in place first.
         await webView.waitForLayout()
-        _ = try? await webView.evaluateJavaScriptAsync(JSMethod.applyHorizontalPagination.rawValue)
+        _ = try? await webView.evaluateJavaScriptAsync(
+            "window.bkLeadColumn = \(leadColumn); " + JSMethod.applyHorizontalPagination.rawValue
+        )
         await webView.waitForLayout()
 
         let rawCount = try? await webView.evaluateJavaScriptAsync(JSMethod.getHorizontalPageCount.rawValue)
         let count = max(1, Int(rawCount ?? "") ?? 1)
-        columnCount = (try? await webView.evaluateJavaScriptAsync("getColumnCount()")).flatMap { Int($0 ?? "") } ?? count
+        let rawPerScreen = try? await webView.evaluateJavaScriptAsync("String(columnsPerPage())")
+        columnsPerScreen = Int(rawPerScreen ?? "") == 2 && !book.isFixedLayout(spineIndex: spineIndex) ? 2 : 1
+        let rawColumns = (try? await webView.evaluateJavaScriptAsync("getColumnCount()")).flatMap { Int($0 ?? "") } ?? count
+        columnCount = max(1, rawColumns - shift)
         await showPage(count: count, highlightsLoaded: false)
     }
 
@@ -467,9 +553,10 @@ final class BKPageWebViewController: BKViewController {
 
     /// Recolors this page for another theme of the same font weight, without reloading it.
     func updateAppearance(_ appearance: BKReaderAppearance) {
+        companion?.updateAppearance(appearance)
         guard appearance != self.appearance else { return }
         self.appearance = appearance
-        view.bkBackgroundColor = appearance.uiBackgroundColor
+        if companionSide == nil { view.bkBackgroundColor = appearance.uiBackgroundColor }
         messageLabel.textColor = appearance.uiTextColor
         guard let webView else { return }
         let lineFocusStyle = webView.lineFocus?.style
@@ -573,6 +660,7 @@ extension BKPageWebViewController: UIScrollViewDelegate {
 extension BKPageWebViewController {
     /// Whether a highlight or a link is at `point` (window coordinates): it handles the click itself.
     func hasHighlight(atWindowPoint point: CGPoint) async -> Bool {
+        if let companion, await companion.hasHighlight(atWindowPoint: point) { return true }
         guard let webView else { return false }
         let local = webView.convert(point, from: nil)
         guard webView.bounds.contains(local) else { return false }
@@ -657,4 +745,22 @@ private final class BKPageRouter: BKWebViewRouterProtocol {
     var currentSpineIndex: Int { spineIndex }
     var currentBook: BKEpubBook? { page?.currentBook }
     var configuration: BKReaderConfiguration { page?.configuration ?? BKReaderConfiguration() }
+}
+
+/// A page's root view. A companion's only takes clicks and touches in `hitArea`, so the page under
+/// it gets them on the other side.
+final class BKPageRootView: BKView {
+    var hitArea: CGRect?
+
+    #if os(macOS)
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let hitArea, !hitArea.contains(convert(point, from: superview)) { return nil }
+        return super.hitTest(point)
+    }
+    #else
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if let hitArea, !hitArea.contains(point) { return false }
+        return super.point(inside: point, with: event)
+    }
+    #endif
 }

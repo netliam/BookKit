@@ -59,19 +59,28 @@ extension BKReaderViewModel: BKReaderControllerSource {
         hasPagePosition && currentSelection >= bookSpines.count - 1 && currentPage >= totalPages
     }
 
-    /// The pages on screen, each column of a spread being a page ("388" and "389").
+    /// The pages on screen, each column of a spread being a page ("388" and "389"). A spread can
+    /// end one chapter on the left and start the next on the right.
     var controllerVisiblePages: BKVisiblePages? {
         guard hasPagePosition else { return nil }
         let columns = isPagedMode ? pagedNavigator?.currentColumnCount ?? totalPages : totalPages
-        let perScreen = columns > totalPages ? 2 : 1
-        let first = (currentPage - 1) * perScreen + 1
-        let chapter = first...max(first, min(first + perScreen - 1, columns))
+        let chapter: ClosedRange<Int>
+        var edge = 0
+        if isPagedMode, let spread = pagedNavigator?.currentSpread {
+            chapter = spread.columns
+            edge = spread.edge
+        } else {
+            let perScreen = columns > totalPages ? 2 : 1
+            let first = (currentPage - 1) * perScreen + 1
+            chapter = first...max(first, min(first + perScreen - 1, columns))
+        }
         guard let counts = estimatedBookPageCounts(columns: true, currentPages: columns) else {
             return BKVisiblePages(book: nil, bookTotal: nil, chapter: chapter, chapterTotal: columns)
         }
         let before = (0..<currentSelection).reduce(0) { $0 + (counts[$1] ?? 0) }
         let total = (0..<bookSpines.count).reduce(0) { $0 + (counts[$1] ?? 0) }
-        var pages = BKVisiblePages(book: (before + chapter.lowerBound)...(before + chapter.upperBound),
+        let book = (before + chapter.lowerBound - (edge < 0 ? 1 : 0))...(before + chapter.upperBound + (edge > 0 ? 1 : 0))
+        var pages = BKVisiblePages(book: book,
                                    bookTotal: total, chapter: chapter, chapterTotal: columns)
         pages.isEstimate = bookColumnCounts.count < bookSpines.count
         return pages
