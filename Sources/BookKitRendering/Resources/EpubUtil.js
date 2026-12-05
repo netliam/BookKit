@@ -1026,7 +1026,6 @@
                 span.setAttribute(HIGHLIGHT_ATTR, uuid);
                 if (index === 0) span.id = uuid;
             }
-            span.setAttribute('onclick', 'callHighlightURL(this);');
             piece.parentNode.insertBefore(span, piece);
             span.appendChild(piece);
         });
@@ -1200,7 +1199,6 @@
             const marker = document.createElement('div');
             marker.className = 'bk-note-marker';
             marker.setAttribute('data-bk-note-marker', el.getAttribute(HIGHLIGHT_ATTR) || '');
-            marker.setAttribute('onclick', 'callHighlightURL(this);');
             marker.style.left = left + 'px';
             marker.style.top = top + 'px';
             layer.appendChild(marker);
@@ -1323,7 +1321,7 @@
         return { kind: 'image', url: url.href, alt: alt, rect: rectString(img) };
     }
 
-    // Tapping a highlight part or note marker (their onclick): the app shows the highlight's menu.
+    // Tapping a highlight part or note marker (see installLinkBridge): the app shows the highlight's menu.
     function callHighlightURL(el) {
         const id = el ? (el.getAttribute(HIGHLIGHT_ATTR) || el.getAttribute('data-bk-note-marker') || el.id) : null;
         const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.highlightTapped;
@@ -1342,10 +1340,16 @@
             }
             const action = a ? linkAction(a) : imageAction(event.target);
             const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.linkTapped;
-            if (!action || !handler) return;
-            event.preventDefault();
-            event.stopPropagation();
-            handler.postMessage(action);
+            if (action && handler) {
+                event.preventDefault();
+                event.stopPropagation();
+                handler.postMessage(action);
+                return;
+            }
+            // Here rather than inline onclick attributes: the page's script policy blocks those.
+            const mark = event.target && event.target.closest
+                ? event.target.closest('[' + HIGHLIGHT_ATTR + '], [data-bk-note-marker]') : null;
+            if (mark) callHighlightURL(mark);
         };
         document.addEventListener('click', window.__bk_link_listener, true);
     }
