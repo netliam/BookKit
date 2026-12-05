@@ -373,11 +373,6 @@ private func coalesce(_ current: String?, with new: String) -> String {
     return (current?.isEmpty ?? true) ? trimmed : (current ?? "")
 }
 
-private extension XMLParser {
-    /// Access to the current element's attributes in `didEndElement` (best-effort; nil if unavailable).
-    var attributeDict: [String: String]? { return nil /* XMLParser does not expose this here; kept for clarity */ }
-}
-
 private extension String {
     func trimmed() -> String {
         trimmingCharacters(in: .whitespacesAndNewlines)

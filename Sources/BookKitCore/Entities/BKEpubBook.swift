@@ -10,12 +10,7 @@ import CryptoKit
 
 extension String {
     func sha256() -> String {
-        let data = Data(self.utf8)
-        if #available(iOS 13.0, macOS 10.15, *) {
-            let digest = SHA256.hash(data: data)
-            return digest.map { String(format: "%02x", $0) }.joined()
-        }
-        return self
+        SHA256.hash(data: Data(utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 
