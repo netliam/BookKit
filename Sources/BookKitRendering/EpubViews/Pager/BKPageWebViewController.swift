@@ -495,6 +495,13 @@ final class BKPageWebViewController: BKViewController {
     }
 
     /// Coords of the first visible node on this page, used for reading position and bookmarks.
+    #if os(macOS)
+    /// A picture of the page as it shows now.
+    func snapshot() async -> NSImage? {
+        try? await webView?.takeSnapshot(configuration: nil)
+    }
+    #endif
+
     func currentPageCoords() async -> String? {
         guard let webView, let pageIndex else { return nil }
         let coords = try? await webView.evaluateJavaScriptAsync(

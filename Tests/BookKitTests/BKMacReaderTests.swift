@@ -336,6 +336,25 @@ struct BKMacReaderTests {
         #expect(x == pinned)
     }
 
+    /// Resizing the window covers the page with a blurred picture of it until the page is laid out again
+    /// at the new size, then the cover fades away.
+    @Test func resizingCoversThePageUntilItsLaidOutAgain() async throws {
+        let book = try makeBook()
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book))
+        defer { window.orderOut(nil) }
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+        let cover = { controller.view.subviews.first { $0 is NSImageView } }
+
+        window.setContentSize(CGSize(width: window.frame.width + 120, height: window.frame.height))
+        controller.view.layoutSubtreeIfNeeded()
+        #expect(cover() != nil)
+        #expect(controller.view.subviews.last === cover(), "over the page")
+
+        try await waitUntil { controller.currentPage !== first && controller.currentPage?.isLoaded == true }
+        try await waitUntil { cover() == nil }
+    }
+
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {
         let book = try makeBook()
         let context = ReaderContext(book: book)

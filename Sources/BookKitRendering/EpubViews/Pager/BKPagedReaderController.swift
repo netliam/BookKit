@@ -44,6 +44,8 @@ final class BKPagedReaderController: BKViewController {
         /// How much the page under a turning sheet is darkened (light themes) or lightened (dark).
         static let turnDimLight: Float = 0.18
         static let turnDimDark: Float = 0.12
+        /// The resize cover's fade, matching a page's fade in.
+        static let fadeDuration: TimeInterval = 0.25
     }
 
     private let book: BKEpubBook
@@ -160,6 +162,76 @@ final class BKPagedReaderController: BKViewController {
         // Clicks still reach the page, for links, highlights and selection.
         click.delaysPrimaryMouseButtonEvents = false
         view.addGestureRecognizer(click)
+
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillStartLiveResize(_:)),
+                                               name: NSWindow.willStartLiveResizeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidEndLiveResize(_:)),
+                                               name: NSWindow.didEndLiveResizeNotification, object: nil)
+    }
+
+    @objc private func windowWillStartLiveResize(_ notification: Notification) {
+        guard notification.object as? NSWindow === view.window else { return }
+        // Pictured before the page changes size.
+        resizedSinceCover = false
+        coverPageForResize()
+        onAction(.liveResize(true), nil)
+    }
+
+    @objc private func windowDidEndLiveResize(_ notification: Notification) {
+        guard notification.object as? NSWindow === view.window else { return }
+        // Let go without changing size: no new page is coming.
+        if !resizedSinceCover { uncoverPage() }
+        onAction(.liveResize(false), nil)
+    }
+
+    /// A blurred picture of the page, over it while the window is resized, until the page has been laid
+    /// out at the new size.
+    private var resizeCover: NSImageView?
+    /// The size changed since the cover went up, so a relaid-out page will replace it.
+    private var resizedSinceCover = false
+    /// Takes the cover away if no page loads (e.g. a chapter that fails to open).
+    private var resizeCoverTimeout: Task<Void, Never>?
+
+    private func coverPageForResize() {
+        resizeCoverTimeout?.cancel()
+        resizeCoverTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.uncoverPage()
+        }
+        guard resizeCover == nil, let page = shownPage else { return }
+        let cover = NSImageView(frame: view.bounds)
+        cover.autoresizingMask = [.width, .height]
+        cover.imageScaling = .scaleAxesIndependently
+        cover.wantsLayer = true
+        cover.bkBackgroundColor = backgroundColor
+        cover.alphaValue = 0
+        view.addSubview(cover)
+        resizeCover = cover
+        Task {
+            if let image = await page.snapshot() { cover.image = Self.blurred(image) }
+            cover.bkFade(to: 1, duration: Constants.fadeDuration)
+        }
+    }
+
+    private func uncoverPage() {
+        resizeCoverTimeout?.cancel()
+        guard let cover = resizeCover else { return }
+        resizeCover = nil
+        cover.bkFade(to: 0, duration: Constants.fadeDuration)
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(Constants.fadeDuration * 1_000_000_000))
+            cover.removeFromSuperview()
+        }
+    }
+
+    private static func blurred(_ image: NSImage) -> NSImage? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: cgImage)
+        let output = input.clampedToExtent().applyingGaussianBlur(sigma: 24).cropped(to: input.extent)
+        let blurred = NSImage(size: image.size)
+        blurred.addRepresentation(NSCIImageRep(ciImage: output))
+        return blurred
     }
 
     override func viewDidAppear() {
@@ -594,6 +666,10 @@ final class BKPagedReaderController: BKViewController {
             pendingStart = nil
             rebuild(spineIndex: start.spineIndex, target: start.target)
         } else if !isFirstLayout {
+            #if os(macOS)
+            resizedSinceCover = true
+            coverPageForResize()
+            #endif
             // Page counts depend on the page size (rotation, split view), so paginate again.
             reload()
         }
@@ -713,6 +789,8 @@ final class BKPagedReaderController: BKViewController {
         let page = makePage(spineIndex: spineIndex, target: target)
         cachedPages = [page]
         show(page)
+        // The new page fades in under the cover as the cover fades out.
+        if let resizeCover { view.addSubview(resizeCover) }
         #else
         let style = Self.transitionStyle(for: readerContext.configuration.allowsPageCurl ? userPreferences.getPageTransition() : .slide)
         let pageViewController = UIPageViewController(transitionStyle: style,
@@ -987,6 +1065,9 @@ extension BKPagedReaderController: BKPageWebViewControllerDelegate {
             pageCounts[page.spineIndex] = pageCount
         }
         guard page === currentPage else { return }
+        #if os(macOS)
+        uncoverPage()
+        #endif
         currentPageDidSettle()
         #if os(iOS)
         // The scroll style caches "no neighbour" answers given while the page was still paginating;

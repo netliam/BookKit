@@ -22,6 +22,8 @@ enum BKChapterViewAction {
     case spineDidChange(spineIndex: Int)
     /// Size of the area a page is laid out in, for whole-book pagination.
     case pageLayout(size: CGSize)
+    /// The window started (`true`) or stopped being resized (macOS).
+    case liveResize(Bool)
     /// The reader tapped the page: show or hide the reader controls.
     case toggleChrome
     /// A link that isn't a footnote: another place in the book, or a web page.

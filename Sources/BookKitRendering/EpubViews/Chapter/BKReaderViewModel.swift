@@ -606,6 +606,17 @@ final class BKReaderViewModel: ObservableObject {
         case let .pageLayout(size):
             pendingLayout = pageLayout(size: size, textSize: textSize)
             startCountingIfReady()
+
+        case let .liveResize(isResizing):
+            // Leave the processor to the reader while the window is dragged; count again once it's let go.
+            if isResizing {
+                paginator.cancel()
+            } else {
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    self?.startCountingIfReady()
+                }
+            }
         }
     }
 
