@@ -28,6 +28,9 @@ enum BKPageTarget: Equatable {
 @MainActor
 protocol BKPageWebViewControllerDelegate: AnyObject {
     func pageDidLoad(_ page: BKPageWebViewController)
+    /// The web view changed size after its chapter was laid out (e.g. the safe area moved), so its
+    /// columns no longer fit.
+    func pageDidResize(_ page: BKPageWebViewController)
     func page(_ page: BKPageWebViewController, didSave highlight: BKHighlight)
     func page(_ page: BKPageWebViewController, didDeleteHighlightWith uuid: String)
 }
@@ -109,6 +112,8 @@ final class BKPageWebViewController: BKViewController {
     private let messageLabel = UILabel()
     #endif
     private var hasStartedLoading = false
+    /// The web view's size when its chapter was laid out.
+    private var loadedSize: CGSize?
     /// Content offset of this page's column. Any scroll away from it (e.g. selection autoscroll) is undone.
     private var pinnedOffset: CGPoint?
 
@@ -221,12 +226,14 @@ final class BKPageWebViewController: BKViewController {
         super.viewDidLayout()
         // Pagination depends on the web view's final size, so only load once it has been laid out.
         startLoadingIfNeeded()
+        noteResize()
     }
     #else
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // Pagination depends on the web view's final size, so only load once it has been laid out.
         startLoadingIfNeeded()
+        noteResize()
     }
     #endif
 
@@ -314,12 +321,20 @@ final class BKPageWebViewController: BKViewController {
 
     // MARK: - Loading
 
+    private func noteResize() {
+        guard let loadedSize, let size = webView?.bounds.size, size.width > 0, size.height > 0,
+              size != loadedSize else { return }
+        self.loadedSize = size
+        delegate?.pageDidResize(self)
+    }
+
     private func startLoadingIfNeeded() {
         guard !hasStartedLoading,
               let webView,
               webView.bounds.width > 0,
               webView.bounds.height > 0 else { return }
         hasStartedLoading = true
+        loadedSize = webView.bounds.size
 
         guard let chapterURL else {
             let message = String(format: L("Unable to open section %lld."), spineIndex + 1)

@@ -355,6 +355,21 @@ struct BKMacReaderTests {
         try await waitUntil { cover() == nil }
     }
 
+    /// A page whose web view changes size while the reader's doesn't (here its safe area moves, as
+    /// when a window's toolbar shows or hides) is laid out again to fit.
+    @Test func aPageWhoseSafeAreaMovesIsLaidOutAgain() async throws {
+        let book = try makeBook()
+        let (controller, window) = makeReader(book: book, context: ReaderContext(book: book))
+        defer { window.orderOut(nil) }
+        let first = try #require(controller.currentPage)
+        try await waitUntil { first.isLoaded }
+
+        first.view.additionalSafeAreaInsets = NSEdgeInsets(top: 40, left: 0, bottom: 0, right: 0)
+        first.view.layoutSubtreeIfNeeded()
+
+        try await waitUntil { controller.currentPage !== first && controller.currentPage?.isLoaded == true }
+    }
+
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {
         let book = try makeBook()
         let context = ReaderContext(book: book)

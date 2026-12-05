@@ -1060,6 +1060,10 @@ extension BKPagedReaderController: UIPageViewControllerDelegate {
 // MARK: - BKPageWebViewControllerDelegate
 
 extension BKPagedReaderController: BKPageWebViewControllerDelegate {
+    func pageDidResize(_ page: BKPageWebViewController) {
+        reload()
+    }
+
     func pageDidLoad(_ page: BKPageWebViewController) {
         if let pageCount = page.pageCount {
             pageCounts[page.spineIndex] = pageCount
