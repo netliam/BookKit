@@ -158,16 +158,21 @@ public final class BKZipArchive: @unchecked Sendable {
     /// `COMPRESSION_ZLIB` expects).
     public static func inflate(_ data: Data, expectedSize: Int) throws -> Data {
         guard expectedSize > 0 else { return Data() }
-        var output = Data(count: expectedSize)
+        // The size comes from the file: refuse what DEFLATE can't produce (max ratio ~1032:1) or is absurd.
+        guard expectedSize <= 256 * 1024 * 1024, expectedSize <= data.count * 1032 else {
+            throw ArchiveError.corrupt("Entry is too large")
+        }
+        // One spare byte: filling it means the data inflates past the declared size.
+        var output = Data(count: expectedSize + 1)
         let written = output.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) -> Int in
             data.withUnsafeBytes { (source: UnsafeRawBufferPointer) -> Int in
                 guard let destinationBase = destination.bindMemory(to: UInt8.self).baseAddress,
                       let sourceBase = source.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-                return compression_decode_buffer(destinationBase, expectedSize, sourceBase, data.count, nil, COMPRESSION_ZLIB)
+                return compression_decode_buffer(destinationBase, expectedSize + 1, sourceBase, data.count, nil, COMPRESSION_ZLIB)
             }
         }
         guard written == expectedSize else { throw ArchiveError.corrupt("Couldn't inflate entry") }
-        return output
+        return output.prefix(expectedSize)
     }
 }
 
