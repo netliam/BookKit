@@ -16,8 +16,6 @@ final class BKChapterWebViewModel: ObservableObject {
 
     /// Absolute file URL of the HTML/XHTML chapter.
     let chapterURL: URL
-    /// Directory granting read access to all relative resources (usually `opfDirectoryURL`).
-    let readAccessURL: URL
     /// Index of the spine that this view represents (used for disambiguating async callbacks).
     let spineIndex: Int
     let userPreferences: BKUserPreferencesProtocol
@@ -28,14 +26,12 @@ final class BKChapterWebViewModel: ObservableObject {
     private var hasConsumedInitialCoords = false
 
     init(chapterURL: URL,
-         readAccessURL: URL,
          spineIndex: Int,
          userPreferences: BKUserPreferencesProtocol,
          appearance: BKReaderAppearance,
          readerContext: any BKChapterReaderContextProtocol,
          onAction: @escaping (BKChapterViewAction) -> Void) {
         self.chapterURL = chapterURL
-        self.readAccessURL = readAccessURL
         self.spineIndex = spineIndex
         self.userPreferences = userPreferences
         self.appearance = appearance

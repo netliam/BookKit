@@ -207,10 +207,6 @@ final class BKReaderViewModel: ObservableObject {
         book.chapterURL(forSpineIndex: idx)
     }
 
-    var opfDirectoryURL: URL {
-        book.opfDirectoryURL
-    }
-
     func readerConfigId(for idx: Int) -> String {
         "\(idx)-\(textFont)-\(appearance.theme.fontWeight)-\(textSize)-\(textLayout.id)-\(orientation)-\(lineFocus)-\(lineFocusStyle)"
     }

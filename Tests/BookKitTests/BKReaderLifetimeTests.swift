@@ -23,7 +23,7 @@ struct BKReaderLifetimeTests {
                                            spineIndex: 0,
                                            userPreferencesProtocol: BKUserPreferencesMock(),
                                            delegate: nil)
-            let chapter = BKChapterWebViewModel(chapterURL: url, readAccessURL: url, spineIndex: 0,
+            let chapter = BKChapterWebViewModel(chapterURL: url, spineIndex: 0,
                                                 userPreferences: reader.userPreferences,
                                                 appearance: reader.appearance,
                                                 readerContext: reader) { _ in }

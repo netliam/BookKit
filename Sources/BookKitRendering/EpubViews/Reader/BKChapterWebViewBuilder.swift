@@ -11,7 +11,6 @@ import BookKitCore
 final class BKChapterWebViewBuilder {
     @MainActor
     func build(chapterURL: URL,
-               readAccessURL: URL,
                spineIndex: Int,
                userPreferences: BKUserPreferencesProtocol,
                appearance: BKReaderAppearance,
@@ -19,7 +18,6 @@ final class BKChapterWebViewBuilder {
                onAction: @escaping (BKChapterViewAction) -> Void) -> BKChapterWebView {
         let viewModel = BKChapterWebViewModel(
             chapterURL: chapterURL,
-            readAccessURL: readAccessURL,
             spineIndex: spineIndex,
             userPreferences: userPreferences,
             appearance: appearance,

@@ -131,7 +131,6 @@ public struct BKReaderView: View {
     private func chapterView(_ chapterURL: URL, idx: Int) -> some View {
         let view = BKChapterWebViewBuilder().build(
             chapterURL: chapterURL,
-            readAccessURL: viewModel.opfDirectoryURL,
             spineIndex: idx,
             userPreferences: viewModel.userPreferences,
             appearance: viewModel.appearance,
