@@ -32,4 +32,11 @@ struct BKBookPageEstimateTests {
         // Counted 18 new pages where there were 12: scale 1.5, so chapter 2 is estimated at 30.
         #expect(estimate == [0: 3, 1: 15, 2: 30])
     }
+
+    /// After a text-size change, an anchor or mark keeps its place in its chapter until the chapter is recounted.
+    @Test func scalesAPlaceToTheChaptersNewLength() {
+        #expect(BKReaderViewModel.scaledPage(5, from: 10, to: 20) == 10)
+        #expect(BKReaderViewModel.scaledPage(9, from: 10, to: 5) == 4)
+        #expect(BKReaderViewModel.scaledPage(3, from: 4, to: 1) == 0)
+    }
 }

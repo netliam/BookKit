@@ -123,6 +123,8 @@ final class BKReaderViewModel: ObservableObject {
     /// The last complete count, used to estimate page numbers while a new layout is being counted.
     private var lastCompleteBookPageCounts: [Int: Int] = [:]
     private(set) var lastCompleteBookColumnCounts: [Int: Int] = [:]
+    /// Anchor and mark pages of the last complete count, scaled while another layout is counted.
+    private var lastCompleteLocatedPages: [BKBookPaginator.LocatedPlace: Int] = [:]
     private var transientStatusTask: Task<Void, Never>?
     private var bookmarkCheckTask: Task<Void, Never>?
     /// Every highlight, note and bookmark, so the background count can find their pages.
@@ -177,6 +179,7 @@ final class BKReaderViewModel: ObservableObject {
         if let saved = paginator.latestSavedCounts() {
             lastCompleteBookPageCounts = saved.pageCounts
             lastCompleteBookColumnCounts = saved.columnCounts
+            lastCompleteLocatedPages = saved.located
         }
         paginator.onChange = { [weak self] in
             guard let self else { return }
@@ -190,6 +193,7 @@ final class BKReaderViewModel: ObservableObject {
             if self.paginator.isComplete {
                 self.lastCompleteBookPageCounts = self.paginator.pageCounts
                 self.lastCompleteBookColumnCounts = self.paginator.columnCounts
+                self.lastCompleteLocatedPages = self.paginator.locatedPages
             }
         }
         configuration.controller?.attach(self, changes: objectWillChange)
@@ -689,7 +693,7 @@ final class BKReaderViewModel: ObservableObject {
         guard let spineIndex = entry.spineIndex else { return nil }
         guard let fragment = entry.fragment else { return bookPage(spineIndex: spineIndex, pageIndex: 0) }
         let place = BKBookPaginator.LocatedPlace(spineIndex: spineIndex, locator: .fragment(fragment))
-        return locatedPages[place].flatMap { bookPage(spineIndex: spineIndex, pageIndex: $0) }
+        return pageIndex(of: place).flatMap { bookPage(spineIndex: spineIndex, pageIndex: $0) }
     }
 
     /// Page number of a bookmark, highlight or note.
@@ -698,7 +702,23 @@ final class BKReaderViewModel: ObservableObject {
             return bookPage(spineIndex: recent.spineIndex, pageIndex: recent.page)
         }
         let place = BKBookPaginator.LocatedPlace(spineIndex: mark.spineIndex, locator: .coords(mark.coords))
-        return locatedPages[place].flatMap { bookPage(spineIndex: mark.spineIndex, pageIndex: $0) }
+        return pageIndex(of: place).flatMap { bookPage(spineIndex: mark.spineIndex, pageIndex: $0) }
+    }
+
+    /// Page of a place in its chapter: as the count found it, or, until this layout reaches the chapter,
+    /// its page in the last complete count scaled to the chapter's estimated length.
+    private func pageIndex(of place: BKBookPaginator.LocatedPlace) -> Int? {
+        if let page = locatedPages[place] { return page }
+        guard bookPageCounts[place.spineIndex] == nil,
+              let old = lastCompleteLocatedPages[place],
+              let oldCount = lastCompleteBookPageCounts[place.spineIndex],
+              let newCount = estimatedChapterPageCount(place.spineIndex) else { return nil }
+        return Self.scaledPage(old, from: oldCount, to: newCount)
+    }
+
+    nonisolated static func scaledPage(_ page: Int, from oldCount: Int, to newCount: Int) -> Int {
+        guard oldCount > 0, newCount > 0 else { return 0 }
+        return min(newCount - 1, page * newCount / oldCount)
     }
 
     /// Page number of a search match: exact once the paginator has found it, estimated from where
