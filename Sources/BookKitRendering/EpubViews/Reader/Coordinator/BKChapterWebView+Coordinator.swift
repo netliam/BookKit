@@ -192,8 +192,9 @@ extension BKChapterWebView {
                 }
 
                 await webView.waitForLayout()
-                await self.restoreInitialPositionIfNeeded(on: webView)
+                // Highlights first: a search mark splits the text, and a highlight over it wouldn't draw.
                 await self.lazyWebView?.loadHighlights()
+                await self.restoreInitialPositionIfNeeded(on: webView)
                 await webView.waitForLayout()
                 await self.reportPosition(of: webView)
                 self.setInteractivity(true, on: webView, animated: true)
