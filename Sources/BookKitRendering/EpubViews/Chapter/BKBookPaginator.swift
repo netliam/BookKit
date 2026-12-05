@@ -60,6 +60,8 @@ final class BKBookPaginator {
         var asked: Set<LocatedPlace> = []
         /// Page (0-based, within its chapter) of every place found.
         var located: [LocatedPlace: Int] = [:]
+        /// Pictures that take a page to themselves, per chapter (see `getFullPagePictureCount`).
+        var pictures: [Int: Int] = [:]
         /// Chapters that failed to load or measure: shown as 1 page, but not saved, so the next open counts them again.
         var failed: Set<Int> = []
     }
@@ -68,14 +70,44 @@ final class BKBookPaginator {
     private struct Measured {
         let pages: Int
         let columns: Int
+        let pictures: Int
         let located: [Locator: Int]
         let failed: Bool
+    }
+
+    /// Which count the workers are filling.
+    private enum Target {
+        case current
+        case other(OtherSize)
+    }
+
+    /// A web view laying out chapters off screen.
+    @MainActor
+    private struct Worker {
+        let webView: WKWebView
+        let loader = BKPageLoader()
+
+        init(pageSize: CGSize) {
+            webView = WKWebView(frame: CGRect(origin: .zero, size: pageSize), configuration: WKWebViewConfiguration())
+            #if os(iOS)
+            webView.scrollView.contentInsetAdjustmentBehavior = .never
+            #endif
+            webView.navigationDelegate = loader
+        }
+    }
+
+    /// Chapters being laid out now, so each worker takes a different one.
+    @MainActor
+    private final class InFlight {
+        var chapters: Set<Int> = []
     }
 
     /// The current layout's counts.
     private var tally = Tally()
     var pageCounts: [Int: Int] { tally.pageCounts }
     var columnCounts: [Int: Int] { tally.columnCounts }
+    /// Full-page pictures per chapter (see `getFullPagePictureCount`).
+    var pictures: [Int: Int] { tally.pictures }
     /// Page (0-based, within its chapter) of every place `locators` asked for, for the current layout.
     var locatedPages: [LocatedPlace: Int] { tally.located }
     /// Page (0-based, within its chapter) of the matches of the last search, for the current layout.
@@ -90,12 +122,27 @@ final class BKBookPaginator {
     /// File where finished counts are saved, so the same layout opens with its page numbers.
     /// `nil` counts every time.
     var cacheURL: URL?
+    /// How long a layout must last before it's saved or the other text sizes are counted, so the sizes a
+    /// window passes through while resized don't fill the saved layouts.
+    var settleDelay: TimeInterval = 5
+    /// Web views counting at once. Each lays out in its own process; iPhone keeps to one for memory.
+    var workerCount: Int = {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1
+        #else
+        2
+        #endif
+    }()
 
     private let book: BKEpubBook
     private let userPreferences: BKUserPreferencesProtocol
     private var layout: Layout?
     private var appearance: BKReaderAppearance?
     private var task: Task<Void, Never>?
+    /// When the current layout began, for `settleDelay`.
+    private var layoutStarted = Date()
+    /// The current layout has chapters counted since it was last saved.
+    private var unsaved = false
     private var otherSizes: [OtherSize] = []
     /// The other text size being counted, if any.
     private var otherProgress: (layout: Layout, tally: Tally, counted: Bool)?
@@ -135,6 +182,8 @@ final class BKBookPaginator {
             saveOtherProgress()
             self.layout = layout
             self.appearance = appearance
+            layoutStarted = Date()
+            unsaved = false
             searchPages = [:]
             tally = loadCache(layout)
             onChange?()
@@ -148,7 +197,7 @@ final class BKBookPaginator {
 
     /// Stops counting and saves the chapters counted so far, so the next open counts only the rest.
     func cancel() {
-        if task != nil, !isComplete, let layout { saveCache(layout, tally) }
+        if unsaved, isSettled, let layout { saveCurrent(layout) }
         saveOtherProgress()
         task?.cancel()
         task = nil
@@ -212,40 +261,84 @@ final class BKBookPaginator {
     }
 
 
-    private func run(layout: Layout, appearance: BKReaderAppearance) async {
-        let webView = WKWebView(frame: CGRect(origin: .zero, size: layout.pageSize),
-                                configuration: WKWebViewConfiguration())
-        #if os(iOS)
-        webView.scrollView.contentInsetAdjustmentBehavior = .never
-        #endif
-        let loader = BKPageLoader()
-        webView.navigationDelegate = loader
+    private var isSettled: Bool {
+        Date().timeIntervalSince(layoutStarted) >= settleDelay
+    }
 
-        var counted = false
-        while let spineIndex = nextChapterToCount(in: tally) {
-            guard let measured = await measure(spineIndex, isVertical: layout.isVertical, fontSize: nil,
-                                               appearance: appearance, webView: webView, loader: loader)
-            else { return }
-            add(measured, for: spineIndex, to: &tally)
-            counted = true
-            onChange?()
-        }
-        if counted { saveCache(layout, tally) }
+    private func run(layout: Layout, appearance: BKReaderAppearance) async {
+        let workers = (0..<max(1, workerCount)).map { _ in Worker(pageSize: layout.pageSize) }
+        await count(.current, isVertical: layout.isVertical, appearance: appearance, workers: workers)
+
+        // Save and count more only once the layout has lasted (not a size a resized window passed through).
+        let wait = settleDelay - Date().timeIntervalSince(layoutStarted)
+        if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+        guard !Task.isCancelled else { return }
+        if unsaved { saveCurrent(layout) }
 
         // The current layout is done; count the other text sizes for when the reader switches to one.
         guard cacheURL != nil else { return }
         for other in otherSizes {
             otherProgress = (other.layout, loadCache(other.layout), false)
-            while let spineIndex = otherProgress.flatMap({ nextChapterToCount(in: $0.tally) }) {
-                guard let measured = await measure(spineIndex, isVertical: other.layout.isVertical,
-                                                   fontSize: other.fontSize, appearance: appearance,
-                                                   webView: webView, loader: loader),
-                      otherProgress != nil else { return }
+            await count(.other(other), isVertical: other.layout.isVertical, appearance: appearance, workers: workers)
+            // Cancelled: `cancel()` or `paginate` saved what was counted.
+            guard !Task.isCancelled else { return }
+            saveOtherProgress()
+        }
+    }
+
+    /// Counts the target's uncounted chapters on all the workers at once.
+    private func count(_ target: Target, isVertical: Bool, appearance: BKReaderAppearance, workers: [Worker]) async {
+        let inFlight = InFlight()
+        let tasks = workers.map { worker in
+            Task {
+                await self.work(worker, on: target, isVertical: isVertical, appearance: appearance, inFlight: inFlight)
+            }
+        }
+        await withTaskCancellationHandler {
+            for task in tasks { await task.value }
+        } onCancel: {
+            tasks.forEach { $0.cancel() }
+        }
+    }
+
+    private func work(_ worker: Worker, on target: Target, isVertical: Bool, appearance: BKReaderAppearance,
+                      inFlight: InFlight) async {
+        while let spineIndex = nextChapterToCount(for: target, excluding: inFlight.chapters) {
+            inFlight.chapters.insert(spineIndex)
+            let fontSize: BKFontSize?
+            if case .other(let other) = target { fontSize = other.fontSize } else { fontSize = nil }
+            let measured = await measure(spineIndex, isVertical: isVertical, fontSize: fontSize,
+                                         appearance: appearance, webView: worker.webView, loader: worker.loader)
+            inFlight.chapters.remove(spineIndex)
+            guard let measured else { return }
+            switch target {
+            case .current:
+                add(measured, for: spineIndex, to: &tally)
+                unsaved = true
+                onChange?()
+            case .other(let other):
+                guard otherProgress?.layout == other.layout else { return }
                 add(measured, for: spineIndex, to: &otherProgress!.tally)
                 otherProgress?.counted = true
             }
-            saveOtherProgress()
         }
+    }
+
+    private func saveCurrent(_ layout: Layout) {
+        saveCache(layout, tally)
+        unsaved = false
+    }
+
+    /// Records the page of a place the reader found itself (a mark just made on the page on screen), so its
+    /// chapter isn't laid out again to find it.
+    func record(_ place: LocatedPlace, page: Int) {
+        tally.asked.insert(place)
+        tally.located[place] = page
+        // An uncounted chapter finds the place when it's counted.
+        guard tally.pageCounts[place.spineIndex] != nil else { return }
+        unsaved = true
+        // Before then, `run` saves it once the layout settles.
+        if isSettled, let layout { saveCurrent(layout) }
     }
 
     /// Saves the other text size being counted, so a switch to it, or the next open, starts from there.
@@ -262,7 +355,7 @@ final class BKBookPaginator {
                          webView: WKWebView, loader: BKPageLoader) async -> Measured? {
         guard !Task.isCancelled else { return nil }
         guard let chapterURL = book.chapterURL(forSpineIndex: spineIndex) else {
-            return Measured(pages: 1, columns: 1, located: [:], failed: false)
+            return Measured(pages: 1, columns: 1, pictures: 0, located: [:], failed: false)
         }
         let html = BKChapterHTMLBuilder.html(pathtofile: chapterURL.path,
                                              userPreferences: userPreferences,
@@ -271,9 +364,10 @@ final class BKBookPaginator {
                                              fonts: fonts,
                                              fontSize: fontSize)
         guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView) else {
-            return Measured(pages: 1, columns: 1, located: [:], failed: true)
+            return Measured(pages: 1, columns: 1, pictures: 0, located: [:], failed: true)
         }
-        // Same sequence as the readers: fonts in place, paginate, let columns settle, measure.
+        // Fonts in place, then paginate and measure. Reading the size lays the columns out, so unlike the
+        // readers this needn't wait for them to settle on screen.
         await webView.waitForLayout(frameTimeout: Self.frameTimeout)
         let rawCount: String?
         var rawColumns: String?
@@ -282,21 +376,24 @@ final class BKBookPaginator {
             rawCount = try? await webView.evaluateJavaScriptAsync("String(applyVerticalPagination())")
         } else {
             _ = try? await webView.evaluateJavaScriptAsync("applyHorizontalPagination()")
-            await webView.waitForLayout(frameTimeout: Self.frameTimeout)
             rawCount = try? await webView.evaluateJavaScriptAsync("getHorizontalPageCount()")
             rawColumns = try? await webView.evaluateJavaScriptAsync("getColumnCount()")
         }
+        let rawPictures = try? await webView.evaluateJavaScriptAsync("getFullPagePictureCount()")
         guard !Task.isCancelled else { return nil }
         let located = await locate(locators?(spineIndex) ?? [], webView: webView, isVertical: isVertical)
         guard !Task.isCancelled else { return nil }
         let pages = max(1, Int(rawCount ?? "") ?? 1)
-        return Measured(pages: pages, columns: max(1, Int(rawColumns ?? "") ?? pages),
+        // A fixed-layout page is one page at any text size, like a full-page picture.
+        let pictures = book.isFixedLayout(spineIndex: spineIndex) ? pages : min(pages, Int(rawPictures ?? "") ?? 0)
+        return Measured(pages: pages, columns: max(1, Int(rawColumns ?? "") ?? pages), pictures: pictures,
                         located: located, failed: Int(rawCount ?? "") == nil)
     }
 
     private func add(_ measured: Measured, for spineIndex: Int, to tally: inout Tally) {
         tally.pageCounts[spineIndex] = measured.pages
         tally.columnCounts[spineIndex] = measured.columns
+        tally.pictures[spineIndex] = measured.pictures
         for place in locators?(spineIndex) ?? [] {
             tally.asked.insert(LocatedPlace(spineIndex: spineIndex, locator: place))
         }
@@ -307,9 +404,14 @@ final class BKBookPaginator {
     }
 
     /// The uncounted chapter nearest the one on screen; at the same distance, the one after it first.
-    private func nextChapterToCount(in tally: Tally) -> Int? {
+    private func nextChapterToCount(for target: Target, excluding busy: Set<Int>) -> Int? {
+        let counted: [Int: Int]
+        switch target {
+        case .current: counted = tally.pageCounts
+        case .other: counted = otherProgress?.tally.pageCounts ?? [:]
+        }
         let current = currentSpineIndex?() ?? 0
-        return book.spine.indices.filter { tally.pageCounts[$0] == nil }
+        return book.spine.indices.filter { counted[$0] == nil && !busy.contains($0) }
             .min { (abs($0 - current), $0 < current ? 1 : 0) < (abs($1 - current), $1 < current ? 1 : 0) }
     }
 
@@ -325,6 +427,8 @@ final class BKBookPaginator {
         let columnCounts: [Int: Int]
         let asked: [LocatedPlace]
         let located: [LocatedPlace: Int]
+        /// Missing in counts saved before pictures were counted.
+        let pictures: [Int: Int]?
     }
 
     /// Room for every text size at two page sizes (portrait and landscape, or one and two columns).
@@ -340,10 +444,11 @@ final class BKBookPaginator {
     }
 
     /// The latest complete saved count of any layout, for estimating pages until this layout is counted.
-    func latestSavedCounts() -> (pageCounts: [Int: Int], columnCounts: [Int: Int], located: [LocatedPlace: Int])? {
+    func latestSavedCounts() -> (pageCounts: [Int: Int], columnCounts: [Int: Int], located: [LocatedPlace: Int],
+                                 pictures: [Int: Int])? {
         guard let saved = savedCounts().first(where: { Set($0.pageCounts.keys) == Set(book.spine.indices) })
         else { return nil }
-        return (saved.pageCounts, saved.columnCounts, saved.located)
+        return (saved.pageCounts, saved.columnCounts, saved.located, saved.pictures ?? [:])
     }
 
     private func savedCounts() -> [SavedCount] {
@@ -363,6 +468,7 @@ final class BKBookPaginator {
             guard places.allSatisfy(asked.contains) else { continue }
             tally.pageCounts[spineIndex] = saved.pageCounts[spineIndex]
             tally.columnCounts[spineIndex] = saved.columnCounts[spineIndex]
+            tally.pictures[spineIndex] = saved.pictures?[spineIndex]
         }
         tally.asked = asked.filter { tally.pageCounts[$0.spineIndex] != nil }
         tally.located = saved.located.filter { tally.pageCounts[$0.key.spineIndex] != nil }
@@ -378,7 +484,8 @@ final class BKBookPaginator {
                                pageCounts: tally.pageCounts.filter { keep($0.key) },
                                columnCounts: tally.columnCounts.filter { keep($0.key) },
                                asked: tally.asked.filter { keep($0.spineIndex) },
-                               located: tally.located.filter { keep($0.key.spineIndex) })
+                               located: tally.located.filter { keep($0.key.spineIndex) },
+                               pictures: tally.pictures.filter { keep($0.key) })
         var saved = savedCounts().filter { $0.layout != layout }
         saved.insert(count, at: newest ? 0 : min(1, saved.count))
         guard let data = try? JSONEncoder().encode(Array(saved.prefix(Self.savedLayoutsPerBook))) else { return }

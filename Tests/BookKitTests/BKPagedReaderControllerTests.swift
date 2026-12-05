@@ -308,6 +308,7 @@ struct BKPagedReaderControllerTests {
         func paginator(locators: [BKBookPaginator.Locator]) -> BKBookPaginator {
             let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
             paginator.cacheURL = cacheURL
+            paginator.settleDelay = 0
             paginator.locators = { $0 == 0 ? locators : [] }
             return paginator
         }
@@ -346,7 +347,10 @@ struct BKPagedReaderControllerTests {
         defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
         let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
         paginator.cacheURL = cacheURL
+        paginator.settleDelay = 0
         paginator.currentSpineIndex = { 2 }
+        // One web view, so chapters finish in the order they're started.
+        paginator.workerCount = 1
         var order: [Int] = []
         paginator.onChange = {
             order += paginator.pageCounts.keys.filter { !order.contains($0) }.sorted()
@@ -359,6 +363,7 @@ struct BKPagedReaderControllerTests {
 
         let reopened = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
         reopened.cacheURL = cacheURL
+        reopened.settleDelay = 0
         #expect(reopened.latestSavedCounts()?.pageCounts == paginator.pageCounts)
     }
 
@@ -372,6 +377,7 @@ struct BKPagedReaderControllerTests {
         func paginator() -> BKBookPaginator {
             let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
             paginator.cacheURL = cacheURL
+            paginator.settleDelay = 0
             return paginator
         }
 
@@ -407,6 +413,7 @@ struct BKPagedReaderControllerTests {
 
         let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
         paginator.cacheURL = cacheURL
+        paginator.settleDelay = 0
         paginator.paginate(layout: layout, appearance: Self.appearance,
                            otherSizes: [.init(layout: larger, fontSize: .textSizeEight)])
         try await waitUntil(timeout: 20) {
@@ -415,6 +422,7 @@ struct BKPagedReaderControllerTests {
 
         let switched = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
         switched.cacheURL = cacheURL
+        switched.settleDelay = 0
         switched.paginate(layout: larger, appearance: Self.appearance)
         #expect(switched.isComplete)
         #expect((switched.pageCounts[0] ?? 0) > (paginator.pageCounts[0] ?? 0), "larger text takes more pages")

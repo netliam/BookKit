@@ -218,6 +218,17 @@
         return String(Math.max(screens * perPage - 1, Math.min(column + 1, screens * perPage)));
     }
 
+    // Pictures that take a page to themselves (at least half the page tall). They stay one page at any
+    // text size, so page estimates scale only the text around them.
+    function getFullPagePictureCount() {
+        const minHeight = window.innerHeight / 2;
+        const pictures = Array.from(document.body.querySelectorAll('img, svg, video')).filter(function (el) {
+            return !(el.parentElement && el.parentElement.closest('svg')) &&
+                el.getBoundingClientRect().height >= minHeight;
+        });
+        return String(pictures.length);
+    }
+
     function scrollToHorizontalPage(page) {
         const offset = window.innerWidth * page;
         window.scrollTo(offset, 0);
@@ -1357,6 +1368,7 @@
         scrollToLastHorizontalPage,
         getHorizontalPageCount,
         getColumnCount,
+        getFullPagePictureCount,
         getPageFromCoordsHorizontal,
         scrollToHorizontalPage,
         pinHorizontalScroll,

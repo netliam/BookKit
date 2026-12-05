@@ -66,10 +66,7 @@ extension BKReaderViewModel: BKReaderControllerSource {
         let perScreen = columns > totalPages ? 2 : 1
         let first = (currentPage - 1) * perScreen + 1
         let chapter = first...max(first, min(first + perScreen - 1, columns))
-        guard let counts = Self.estimatedPageCounts(current: bookColumnCounts,
-                                                    previous: lastCompleteBookColumnCounts,
-                                                    chapterCount: bookSpines.count,
-                                                    currentChapter: (currentSelection, columns)) else {
+        guard let counts = estimatedBookPageCounts(columns: true, currentPages: columns) else {
             return BKVisiblePages(book: nil, bookTotal: nil, chapter: chapter, chapterTotal: columns)
         }
         let before = (0..<currentSelection).reduce(0) { $0 + (counts[$1] ?? 0) }

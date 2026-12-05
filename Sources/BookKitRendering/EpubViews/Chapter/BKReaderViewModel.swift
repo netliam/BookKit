@@ -125,6 +125,10 @@ final class BKReaderViewModel: ObservableObject {
     private(set) var lastCompleteBookColumnCounts: [Int: Int] = [:]
     /// Anchor and mark pages of the last complete count, scaled while another layout is counted.
     private var lastCompleteLocatedPages: [BKBookPaginator.LocatedPlace: Int] = [:]
+    /// Full-page pictures per chapter in the last complete count, which don't scale with text size.
+    private var lastCompletePictures: [Int: Int] = [:]
+    /// Visible characters per chapter, for estimating pages before any count is complete (a first open).
+    @Published private var chapterCharacters: [Int: Int] = [:]
     private var transientStatusTask: Task<Void, Never>?
     private var bookmarkCheckTask: Task<Void, Never>?
     /// Every highlight, note and bookmark, so the background count can find their pages.
@@ -180,6 +184,9 @@ final class BKReaderViewModel: ObservableObject {
             lastCompleteBookPageCounts = saved.pageCounts
             lastCompleteBookColumnCounts = saved.columnCounts
             lastCompleteLocatedPages = saved.located
+            lastCompletePictures = saved.pictures
+        } else {
+            countCharacters()
         }
         paginator.onChange = { [weak self] in
             guard let self else { return }
@@ -194,6 +201,7 @@ final class BKReaderViewModel: ObservableObject {
                 self.lastCompleteBookPageCounts = self.paginator.pageCounts
                 self.lastCompleteBookColumnCounts = self.paginator.columnCounts
                 self.lastCompleteLocatedPages = self.paginator.locatedPages
+                self.lastCompletePictures = self.paginator.pictures
             }
         }
         configuration.controller?.attach(self, changes: objectWillChange)
@@ -235,46 +243,99 @@ final class BKReaderViewModel: ObservableObject {
     /// Whole-book page number and total, once every chapter has been counted. The current chapter
     /// uses the reader's own count, so the number always lines up with the page on screen.
     var bookPagePosition: (page: Int, total: Int)? {
-        guard let counts = Self.estimatedPageCounts(current: bookPageCounts,
-                                                    previous: lastCompleteBookPageCounts,
-                                                    chapterCount: book.spine.count,
-                                                    currentChapter: (currentSelection, totalPages)) else { return nil }
+        guard let counts = estimatedBookPageCounts() else { return nil }
         let before = (0..<currentSelection).reduce(0) { $0 + (counts[$1] ?? 0) }
         let after = ((currentSelection + 1)..<book.spine.count).reduce(0) { $0 + (counts[$1] ?? 0) }
         return (before + currentPage, before + totalPages + after)
     }
 
-    /// Page counts for every chapter: the current count when complete; otherwise, while a new layout
-    /// (e.g. another text size) is being counted, chapters not counted yet are estimated from the last
-    /// complete count, scaled by how the chapters counted so far changed. `nil` before any complete count.
+    /// Page counts for every chapter: the current count when complete. Otherwise chapters not counted yet
+    /// are estimated:
+    /// - from the last complete count (e.g. before a text size change), scaled by how the chapters counted
+    ///   so far changed. Only text pages scale: a full-page picture (`pictures`) stays one page.
+    /// - else, on a first open, from each chapter's length in `characters`, at the characters per page of
+    ///   the chapters known so far.
+    /// `nil` with neither to go on.
     nonisolated static func estimatedPageCounts(current: [Int: Int],
                                                 previous: [Int: Int],
                                                 chapterCount: Int,
-                                                currentChapter: (index: Int, pages: Int)) -> [Int: Int]? {
+                                                currentChapter: (index: Int, pages: Int),
+                                                characters: [Int: Int] = [:],
+                                                pictures: [Int: Int] = [:]) -> [Int: Int]? {
         guard chapterCount > 0 else { return nil }
         if current.count == chapterCount { return current }
-        guard previous.count == chapterCount else { return nil }
 
         // The chapter on screen is always known, from the reader itself.
         var known = current
         known[currentChapter.index] = currentChapter.pages
-        let newPages = known.values.reduce(0, +)
-        let oldPages = known.keys.reduce(0) { $0 + (previous[$1] ?? 0) }
-        let scale = oldPages > 0 ? Double(newPages) / Double(oldPages) : 1
 
-        var estimate: [Int: Int] = [:]
-        for index in 0..<chapterCount {
-            estimate[index] = known[index] ?? max(1, Int((Double(previous[index] ?? 1) * scale).rounded()))
+        let estimate: (Int) -> Int
+        if previous.count == chapterCount {
+            let textPages = { (index: Int, pages: Int) in max(0, pages - (pictures[index] ?? 0)) }
+            let newText = known.reduce(0) { $0 + textPages($1.key, $1.value) }
+            let oldText = known.keys.reduce(0) { $0 + textPages($1, previous[$1] ?? 0) }
+            let scale = oldText > 0 ? Double(newText) / Double(oldText) : 1
+            estimate = { index in
+                let text = Double(textPages(index, previous[index] ?? 1)) * scale
+                return max(1, Int(text.rounded()) + (pictures[index] ?? 0))
+            }
+        } else if characters.count == chapterCount {
+            let knownCharacters = known.keys.reduce(0) { $0 + (characters[$1] ?? 0) }
+            let knownPages = known.values.reduce(0, +)
+            guard knownCharacters > 0, knownPages > 0 else { return nil }
+            let perPage = Double(knownCharacters) / Double(knownPages)
+            estimate = { index in max(1, Int((Double(characters[index] ?? 0) / perPage).rounded(.up))) }
+        } else {
+            return nil
         }
-        return estimate
+        var counts: [Int: Int] = [:]
+        for index in 0..<chapterCount {
+            counts[index] = known[index] ?? estimate(index)
+        }
+        return counts
+    }
+
+    /// Page counts for every chapter, counted or estimated (see `estimatedPageCounts`). `columns` counts each
+    /// column of a spread as a page, with `currentPages` for the chapter on screen.
+    func estimatedBookPageCounts(columns: Bool = false, currentPages: Int? = nil) -> [Int: Int]? {
+        Self.estimatedPageCounts(current: columns ? bookColumnCounts : bookPageCounts,
+                                 previous: columns ? lastCompleteBookColumnCounts : lastCompleteBookPageCounts,
+                                 chapterCount: book.spine.count,
+                                 currentChapter: (currentSelection, currentPages ?? totalPages),
+                                 // The chapter on screen sets the characters per page, once it has its count.
+                                 characters: hasPagePosition ? chapterCharacters : [:],
+                                 pictures: lastCompletePictures)
+    }
+
+    /// Counts the visible characters of every chapter in the background (see `chapterCharacters`).
+    private func countCharacters() {
+        let chapters = book.spine.indices.map {
+            (url: book.chapterURL(forSpineIndex: $0), fixedLayout: book.isFixedLayout(spineIndex: $0))
+        }
+        Task { [weak self] in
+            let counts = await Task.detached(priority: .utility) { Self.characterCounts(chapters) }.value
+            self?.chapterCharacters = counts
+        }
+    }
+
+    /// Characters other than whitespace in each chapter's text; 0 for fixed-layout pages, which are one page.
+    nonisolated static func characterCounts(_ chapters: [(url: URL?, fixedLayout: Bool)]) -> [Int: Int] {
+        var counts: [Int: Int] = [:]
+        for (index, chapter) in chapters.enumerated() {
+            guard !chapter.fixedLayout, let url = chapter.url,
+                  let html = try? String(contentsOf: url, encoding: .utf8) else {
+                counts[index] = 0
+                continue
+            }
+            counts[index] = BKHTMLText.bodyText(fromHTML: html).unicodeScalars
+                .filter { !CharacterSet.whitespacesAndNewlines.contains($0) }.count
+        }
+        return counts
     }
 
     /// Whole-book page number where a chapter starts, once every chapter has been counted.
     func bookStartPage(of spineIndex: Int) -> Int? {
-        guard let counts = Self.estimatedPageCounts(current: bookPageCounts,
-                                                    previous: lastCompleteBookPageCounts,
-                                                    chapterCount: book.spine.count,
-                                                    currentChapter: (currentSelection, totalPages)) else { return nil }
+        guard let counts = estimatedBookPageCounts() else { return nil }
         return (0..<spineIndex).reduce(1) { $0 + (counts[$1] ?? 0) }
     }
 
@@ -322,10 +383,7 @@ final class BKReaderViewModel: ObservableObject {
 
     func scrubTarget(at fraction: Double) -> ScrubTarget {
         Self.scrubTarget(fraction: fraction,
-                         counts: Self.estimatedPageCounts(current: bookPageCounts,
-                                                          previous: lastCompleteBookPageCounts,
-                                                          chapterCount: book.spine.count,
-                                                          currentChapter: (currentSelection, totalPages)),
+                         counts: estimatedBookPageCounts(),
                          chapterCount: book.spine.count)
     }
 
@@ -746,10 +804,7 @@ final class BKReaderViewModel: ObservableObject {
     }
 
     private func estimatedChapterPageCount(_ spineIndex: Int) -> Int? {
-        Self.estimatedPageCounts(current: bookPageCounts,
-                                 previous: lastCompleteBookPageCounts,
-                                 chapterCount: book.spine.count,
-                                 currentChapter: (currentSelection, totalPages))?[spineIndex]
+        estimatedBookPageCounts()?[spineIndex]
     }
 
     /// Records the page of a mark made on the page on screen (it isn't in the last count yet).
@@ -758,6 +813,9 @@ final class BKReaderViewModel: ObservableObject {
         allMarks.append(mark)
         if recentMarkPages[mark.uuid] == nil, mark.spineIndex == currentSelection {
             recentMarkPages[mark.uuid] = (mark.spineIndex, currentPage - 1)
+            if !mark.coords.isEmpty {
+                paginator.record(.init(spineIndex: mark.spineIndex, locator: .coords(mark.coords)), page: currentPage - 1)
+            }
         }
     }
 
