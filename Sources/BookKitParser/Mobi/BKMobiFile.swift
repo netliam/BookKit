@@ -92,7 +92,9 @@ struct BKMobiFile {
             if position + 12 <= r0.count, String(data: r0.subdata(in: position..<(position + 4)), encoding: .ascii) == "EXTH" {
                 let count = Int(r0.bigUInt32(at: position + 8))
                 position += 12
-                for _ in 0..<count where position + 8 <= r0.count {
+                // Each record is at least 8 bytes: the count can't exceed what's left.
+                for _ in 0..<min(count, (r0.count - position) / 8) {
+                    guard position + 8 <= r0.count else { break }
                     let type = Int(r0.bigUInt32(at: position))
                     let length = Int(r0.bigUInt32(at: position + 4))
                     guard length >= 8, position + length <= r0.count else { break }
@@ -224,18 +226,19 @@ struct BKMobiFile {
         let headerRecord = record(index)
         guard let header = Self.indxHeader(headerRecord) else { return ([], [:]) }
         var strings: [Int: Data] = [:]
-        for cncx in 0..<header.cncxCount {
+        // Counts come from the file: never more than there are records.
+        for cncx in 0..<min(header.cncxCount, recordCount) {
             for (offset, string) in Self.cncxStrings(record(index + header.count + 1 + cncx)) {
                 strings[offset + cncx * 0x10000] = string
             }
         }
         let (controlByteCount, tagTable) = Self.tagTable(headerRecord, at: header.length)
         var entries: [IndexEntry] = []
-        for dataIndex in (index + 1)..<(index + 1 + header.count) {
+        for dataIndex in (index + 1)..<(index + 1 + min(header.count, max(0, recordCount - index - 1))) {
             let indexRecord = record(dataIndex)
             guard let info = Self.indxHeader(indexRecord) else { continue }
             let bytes = [UInt8](indexRecord)
-            var positions = (0..<info.count).compactMap { entry -> Int? in
+            var positions = (0..<min(info.count, max(0, (bytes.count - info.start - 4) / 2))).compactMap { entry -> Int? in
                 let offset = info.start + 4 + 2 * entry
                 return offset + 2 <= bytes.count ? Int(indexRecord.bigUInt16(at: offset)) : nil
             }
@@ -353,7 +356,8 @@ struct BKMobiFile {
         while offset + consumed < bytes.count {
             let byte = Int(bytes[offset + consumed])
             consumed += 1
-            value = (value << 7) | (byte & 0x7F)
+            // Capped so a long run of bytes can't overflow into a negative or huge value.
+            value = min((value << 7) | (byte & 0x7F), Int(UInt32.max))
             if byte & 0x80 != 0 { break }
         }
         return (max(consumed, 1), value)
@@ -383,7 +387,7 @@ struct BKMobiFile {
         guard record.count >= 12, String(data: record.prefix(4), encoding: .ascii) == "FDST" else { return [text] }
         let count = Int(record.bigUInt32(at: 8))
         var flows: [Data] = []
-        for index in 0..<count where 12 + index * 8 + 8 <= record.count {
+        for index in 0..<min(count, (record.count - 12) / 8) {
             let start = Int(record.bigUInt32(at: 12 + index * 8)), end = Int(record.bigUInt32(at: 16 + index * 8))
             guard start <= end, end <= text.count else { continue }
             flows.append(text.subdata(in: start..<end))
