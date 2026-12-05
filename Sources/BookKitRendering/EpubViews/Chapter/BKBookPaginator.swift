@@ -75,6 +75,9 @@ final class BKBookPaginator {
     private var lastSearch: [SearchPlace] = []
 
     private let fonts: [BKReaderFont]
+    /// The off-screen web view never draws a frame, so the readers' wait for one would always run to its
+    /// timeout; measuring forces layout anyway, so this only needs to let fonts start loading.
+    private static let frameTimeout: TimeInterval = 0.01
 
     init(book: BKEpubBook, userPreferences: BKUserPreferencesProtocol, fonts: [BKReaderFont] = []) {
         self.book = book
@@ -155,12 +158,12 @@ final class BKBookPaginator {
                                                  fixedLayout: book.isFixedLayout(spineIndex: spineIndex),
                                                  fonts: fonts)
             guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView) else { continue }
-            await webView.waitForLayout()
+            await webView.waitForLayout(frameTimeout: Self.frameTimeout)
             if layout.isVertical {
                 _ = try? await webView.evaluateJavaScriptAsync("String(applyVerticalPagination())")
             } else {
                 _ = try? await webView.evaluateJavaScriptAsync("applyHorizontalPagination()")
-                await webView.waitForLayout()
+                await webView.waitForLayout(frameTimeout: Self.frameTimeout)
             }
             // One call per chapter and query: the page of every match at once.
             for (query, places) in Dictionary(grouping: byChapter[spineIndex] ?? [], by: \.query) {
@@ -203,7 +206,7 @@ final class BKBookPaginator {
                 continue
             }
             // Same sequence as the readers: fonts in place, paginate, let columns settle, measure.
-            await webView.waitForLayout()
+            await webView.waitForLayout(frameTimeout: Self.frameTimeout)
             let rawCount: String?
             var rawColumns: String?
             if layout.isVertical {
@@ -211,7 +214,7 @@ final class BKBookPaginator {
                 rawCount = try? await webView.evaluateJavaScriptAsync("String(applyVerticalPagination())")
             } else {
                 _ = try? await webView.evaluateJavaScriptAsync("applyHorizontalPagination()")
-                await webView.waitForLayout()
+                await webView.waitForLayout(frameTimeout: Self.frameTimeout)
                 rawCount = try? await webView.evaluateJavaScriptAsync("getHorizontalPageCount()")
                 rawColumns = try? await webView.evaluateJavaScriptAsync("getColumnCount()")
             }
