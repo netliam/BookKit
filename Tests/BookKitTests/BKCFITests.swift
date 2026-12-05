@@ -211,7 +211,7 @@ struct BKCFISpineStepTests {
 extension WebKitBackedTests {
 
     /// On a spread, each column is a page, and a chapter's last screen may fill only one.
-    /// (Where text lands in the last screen's columns is up to WebKit's column balancing.)
+    /// (Columns fill in order, so the last screen's second column may be empty.)
     @MainActor
     @Suite("Spread columns")
     struct BKSpreadColumnTests {
@@ -220,6 +220,13 @@ extension WebKitBackedTests {
             .appendingPathComponent("../../Sources/BookKitRendering/Resources/EpubUtil.js").standardizedFileURL
 
         private func counts(paragraphs: Int, ending: String = "") async throws -> (pages: Int, columns: Int) {
+            let webView = try await paginated(paragraphs: paragraphs, ending: ending)
+            let pages = Int(try #require(try await webView.evaluateJavaScript("getHorizontalPageCount()") as? String)) ?? 0
+            let columns = Int(try #require(try await webView.evaluateJavaScript("getColumnCount()") as? String)) ?? 0
+            return (pages, columns)
+        }
+
+        private func paginated(paragraphs: Int, ending: String = "", width: CGFloat = 900) async throws -> WKWebView {
             let script = try String(contentsOf: Self.util, encoding: .utf8)
             let body = String(repeating: "<p>The lighthouse keeper wrote in the log every night, whatever the weather.</p>",
                               count: paragraphs) + ending
@@ -227,14 +234,37 @@ extension WebKitBackedTests {
             <!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>
             <script>window.bkSpreadMode = "auto";</script><script>\(script)</script></head><body>\(body)</body></html>
             """
-            let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 600))
+            let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: 600))
             let loader = BKPageLoader()
             webView.navigationDelegate = loader
             _ = await loader.load(html, baseURL: FileManager.default.temporaryDirectory, in: webView)
             _ = try await webView.evaluateJavaScript("applyHorizontalPagination()")
-            let pages = Int(try #require(try await webView.evaluateJavaScript("getHorizontalPageCount()") as? String)) ?? 0
-            let columns = Int(try #require(try await webView.evaluateJavaScript("getColumnCount()") as? String)) ?? 0
-            return (pages, columns)
+            return webView
+        }
+
+        /// Columns fill to the bottom before the next starts, rather than the text being spread evenly
+        /// over every column (which leaves them all short), and no blank page is left at the end.
+        @Test func columnsFillToTheBottom() async throws {
+            for paragraphs in [25, 40, 70] {
+                let webView = try await paginated(paragraphs: paragraphs, width: 600)
+                let result = try #require(try await webView.evaluateJavaScript("""
+                (function () {
+                    let bottom = 0, right = 0;
+                    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                    let n;
+                    while ((n = walker.nextNode())) {
+                        const range = document.createRange(); range.selectNodeContents(n);
+                        for (const r of range.getClientRects()) {
+                            if (r.left < window.innerWidth) bottom = Math.max(bottom, r.bottom);
+                            right = Math.max(right, r.right + window.scrollX);
+                        }
+                    }
+                    return [bottom, window.innerHeight, right, document.documentElement.scrollWidth].join(',');
+                })()
+                """) as? String).split(separator: ",").compactMap { Double($0) }
+                #expect(result[0] > result[1] - 80, "first column ends at \(result[0]) of \(result[1])")
+                #expect(result[3] - result[2] < 600, "a blank page after the text")
+            }
         }
 
         /// A picture alone in the last column is a page of its own, though no text reaches it.

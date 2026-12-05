@@ -108,6 +108,9 @@
         // Leave a small safe inset to avoid clipping descenders at the bottom
         const safeBottomInset = 28;
         d.style.height = `${Math.max(0, ourH - safeBottomInset)}px`;
+        // Fill each column to the bottom before starting the next. The default, balance, spreads the
+        // text evenly over every column, so all of them end short when the count is rounded up.
+        d.style.columnFill = 'auto';
         d.style.webkitColumnGap = `${columnGap}px`;
         d.style.columnGap = `${columnGap}px`;
         d.style.margin = `${stylemargin}px`;
@@ -138,6 +141,15 @@
         if (measured > pageCount) {
             pageCount = measured;
             layoutColumns(pageCount);
+        }
+        // Filled columns leave the pages past the text blank; drop them.
+        const lastLeft = lastContentLeft();
+        if (lastLeft !== null) {
+            const used = Math.max(1, Math.floor(lastLeft / ourW) + 1);
+            if (used < pageCount) {
+                pageCount = used;
+                layoutColumns(pageCount);
+            }
         }
 
         layoutNoteMarkers();
@@ -200,6 +212,14 @@
         const screens = parseInt(getHorizontalPageCount(), 10);
         const perPage = columnsPerPage();
         if (perPage === 1 || window.bkFixedLayout) return String(screens);
+        const lastLeft = lastContentLeft();
+        if (lastLeft === null) return String(screens * perPage);
+        const column = Math.floor(lastLeft / (window.innerWidth / perPage));
+        return String(Math.max(screens * perPage - 1, Math.min(column + 1, screens * perPage)));
+    }
+
+    // Document x of the left edge of the last text or picture, or null when there is none.
+    function lastContentLeft() {
         const boxes = [];
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         let n, last = null;
@@ -213,9 +233,7 @@
         if (pictures.length) boxes.push(...pictures[pictures.length - 1].getClientRects());
         const ends = boxes.filter(function (r) { return r.width > 0 || r.height > 0; })
             .map(function (r) { return r.left + window.scrollX; });
-        if (!ends.length) return String(screens * perPage);
-        const column = Math.floor(Math.max(...ends) / (window.innerWidth / perPage));
-        return String(Math.max(screens * perPage - 1, Math.min(column + 1, screens * perPage)));
+        return ends.length ? Math.max(...ends) : null;
     }
 
     // Pictures that take a page to themselves (at least half the page tall). They stay one page at any
