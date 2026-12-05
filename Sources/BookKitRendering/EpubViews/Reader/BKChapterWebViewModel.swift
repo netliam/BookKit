@@ -23,7 +23,8 @@ final class BKChapterWebViewModel: ObservableObject {
     let userPreferences: BKUserPreferencesProtocol
     let appearance: BKReaderAppearance
     let onAction: (BKChapterViewAction) -> Void
-    private let readerContext: any BKChapterReaderContextProtocol
+    /// Weak: the reader keeps its chapter view models in `chapterViewModels`.
+    private weak var readerContext: (any BKChapterReaderContextProtocol)?
     private var hasConsumedInitialCoords = false
 
     init(chapterURL: URL,
@@ -45,7 +46,7 @@ final class BKChapterWebViewModel: ObservableObject {
     func consumeInitialJump() -> BKChapterJump? {
         guard hasConsumedInitialCoords == false else { return nil }
         hasConsumedInitialCoords = true
-        return readerContext.consumeInitialJump(for: spineIndex, chapterURL: chapterURL)
+        return readerContext?.consumeInitialJump(for: spineIndex, chapterURL: chapterURL)
     }
 }
 
@@ -64,23 +65,23 @@ extension BKChapterWebViewModel: BKWebViewRouterProtocol {
     }
 
     func saveHighlight(_ highlight: BKHighlight) async {
-        await readerContext.save(highlight: highlight)
+        await readerContext?.save(highlight: highlight)
     }
 
     func loadHighlights() async -> [BKHighlight] {
-        await readerContext.highlights(for: currentChapterId)
+        await readerContext?.highlights(for: currentChapterId) ?? []
     }
 
     func deleteHighlight(uuid: String) async {
-        await readerContext.deleteHighlight(uuid: uuid)
+        await readerContext?.deleteHighlight(uuid: uuid)
     }
 
-    var currentBookId: String { readerContext.bookId }
+    var currentBookId: String { readerContext?.bookId ?? "" }
     var currentChapterId: String { chapterURL.lastPathComponent }
     var currentSpineIndex: Int { spineIndex }
-    var currentBook: BKEpubBook? { readerContext.currentBook }
-    var configuration: BKReaderConfiguration { readerContext.configuration }
-    var isFixedLayout: Bool { readerContext.currentBook.isFixedLayout(spineIndex: spineIndex) }
+    var currentBook: BKEpubBook? { readerContext?.currentBook }
+    var configuration: BKReaderConfiguration { readerContext?.configuration ?? BKReaderConfiguration() }
+    var isFixedLayout: Bool { readerContext?.currentBook.isFixedLayout(spineIndex: spineIndex) ?? false }
 
     func updateCurrentPage(target: Int?) {
         coordinator?.updateCurrentPageInternal(target: target)
