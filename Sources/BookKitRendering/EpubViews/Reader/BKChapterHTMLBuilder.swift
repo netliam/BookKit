@@ -81,7 +81,9 @@ enum BKChapterHTMLBuilder {
         while html.range(of: handler, options: [.regularExpression, .caseInsensitive]) != nil {
             html = html.replacingOccurrences(of: handler, with: "$1", options: [.regularExpression, .caseInsensitive])
         }
-        return html
+        // A refresh would load another file of the book on its own, without the script policy.
+        return html.replacingOccurrences(of: #"<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>"#, with: "",
+                                         options: [.regularExpression, .caseInsensitive])
     }
 
     /// The page only runs scripts carrying `nonce` (the kit's), whatever book markup gets past
@@ -89,7 +91,7 @@ enum BKChapterHTMLBuilder {
     /// before the doctype would switch the page to quirks mode), so it covers all of the book's
     /// markup; the HTML parser moves it into `<head>`.
     static func withScriptPolicy(_ html: String, nonce: String) -> String {
-        let meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-\(nonce)'; object-src 'none'\">"
+        let meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-\(nonce)'; object-src 'none'; frame-src 'none'\">"
         var html = html
         let prolog = html.range(of: #"^[\s\x{FEFF}]*(<\?xml[^>]*>\s*)?(<!DOCTYPE[^>]*>)?"#,
                                 options: [.regularExpression, .caseInsensitive])

@@ -177,7 +177,9 @@ extension WKNavigationAction {
     /// Whether a book page may load this: only local files and about: frames (blank, srcdoc).
     /// Links are posted as `linkTapped`, so neither they nor a form or meta refresh navigate away.
     var isAllowedInBook: Bool {
-        guard navigationType != .linkActivated, let scheme = request.url?.scheme?.lowercased() else { return false }
+        // Links are posted as `linkTapped`; a form would load a page without the script policy.
+        guard ![.linkActivated, .formSubmitted, .formResubmitted].contains(navigationType),
+              let scheme = request.url?.scheme?.lowercased() else { return false }
         return scheme == "file" || scheme == "about"
     }
 }
