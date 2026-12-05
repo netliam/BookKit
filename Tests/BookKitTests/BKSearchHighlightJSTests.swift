@@ -72,7 +72,7 @@ struct BKSearchHighlightJSTests {
     /// A page holding only the tail of a paragraph saves a position near it, not the chapter's start.
     @Test func aTailOnlyPageKeepsItsPosition() async throws {
         let short = String(repeating: "<p>Short.</p>", count: 40)
-        let long = "<p>" + String(repeating: "A long closing paragraph that runs over several screens. ", count: 150) + "</p>"
+        let long = "<p>" + String(repeating: "A long closing paragraph that runs over several screens. ", count: 600) + "</p>"
         let webView = try await loadPage(body: short + long)
         let raw = try await webView.evaluateJavaScript("""
         (function () {

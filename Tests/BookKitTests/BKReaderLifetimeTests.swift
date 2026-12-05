@@ -11,6 +11,8 @@ import BookKitParser
 @testable import BookKitRendering
 
 /// A closed reader is freed, even with chapters registered for the scrolling layout.
+/// Serialized with the WebKit suites: a busy main thread would hold up the delayed save.
+extension WebKitBackedTests {
 @MainActor
 @Suite("Reader lifetime")
 struct BKReaderLifetimeTests {
@@ -53,4 +55,5 @@ struct BKReaderLifetimeTests {
         }
         #expect(position.flatMap { BKPDFLocation(coords: $0.coords) }?.pageIndex == 2)
     }
+}
 }

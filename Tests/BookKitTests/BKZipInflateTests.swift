@@ -7,8 +7,8 @@ import Foundation
 import Testing
 import BookKitCore
 
-@Suite("BKZipArchive")
-struct BKZipArchiveTests {
+@Suite("BKZipArchive inflate")
+struct BKZipInflateTests {
 
     /// Raw DEFLATE of "hello world".
     private let helloWorld = Data([203, 72, 205, 201, 201, 87, 40, 207, 47, 202, 73, 1, 0])
