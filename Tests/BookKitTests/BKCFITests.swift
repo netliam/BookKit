@@ -219,10 +219,10 @@ extension WebKitBackedTests {
         private static let util = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../Sources/BookKitRendering/Resources/EpubUtil.js").standardizedFileURL
 
-        private func counts(paragraphs: Int) async throws -> (pages: Int, columns: Int) {
+        private func counts(paragraphs: Int, ending: String = "") async throws -> (pages: Int, columns: Int) {
             let script = try String(contentsOf: Self.util, encoding: .utf8)
             let body = String(repeating: "<p>The lighthouse keeper wrote in the log every night, whatever the weather.</p>",
-                              count: paragraphs)
+                              count: paragraphs) + ending
             let html = """
             <!DOCTYPE html><html><head><meta name='viewport' content='width=device-width'>
             <script>window.bkSpreadMode = "auto";</script><script>\(script)</script></head><body>\(body)</body></html>
@@ -235,6 +235,13 @@ extension WebKitBackedTests {
             let pages = Int(try #require(try await webView.evaluateJavaScript("getHorizontalPageCount()") as? String)) ?? 0
             let columns = Int(try #require(try await webView.evaluateJavaScript("getColumnCount()") as? String)) ?? 0
             return (pages, columns)
+        }
+
+        /// A picture alone in the last column is a page of its own, though no text reaches it.
+        @Test func aPictureInTheLastColumnIsAPage() async throws {
+            let picture = "<div style='-webkit-column-break-before: always; break-before: column'><svg width='100' height='100'></svg></div>"
+            let result = try await counts(paragraphs: 2, ending: picture)
+            #expect(result.columns == 2 * result.pages)
         }
 
         @Test func longChapterCountsColumns() async throws {

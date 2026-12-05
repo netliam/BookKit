@@ -195,21 +195,26 @@
 
     // Pages counting each column of a spread as its own page, like Books: every screen holds
     // columnsPerPage() columns, but a chapter's last screen may only fill its first.
-    // shortcut: decided by where the last text ends, so a picture alone in the last column isn't counted.
+    // Decided by where the last text or picture ends, so a blank last column isn't a page.
     function getColumnCount() {
         const screens = parseInt(getHorizontalPageCount(), 10);
         const perPage = columnsPerPage();
         if (perPage === 1 || window.bkFixedLayout) return String(screens);
+        const boxes = [];
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         let n, last = null;
         while ((n = walker.nextNode())) if (n.nodeValue.trim()) last = n;
-        if (!last) return String(screens * perPage);
-        const range = document.createRange();
-        range.selectNodeContents(last);
-        const rects = range.getClientRects();
-        const r = rects[rects.length - 1];
-        if (!r) return String(screens * perPage);
-        const column = Math.floor((r.left + window.scrollX) / (window.innerWidth / perPage));
+        if (last) {
+            const range = document.createRange();
+            range.selectNodeContents(last);
+            boxes.push(...range.getClientRects());
+        }
+        const pictures = document.body.querySelectorAll('img, svg, video, canvas');
+        if (pictures.length) boxes.push(...pictures[pictures.length - 1].getClientRects());
+        const ends = boxes.filter(function (r) { return r.width > 0 || r.height > 0; })
+            .map(function (r) { return r.left + window.scrollX; });
+        if (!ends.length) return String(screens * perPage);
+        const column = Math.floor(Math.max(...ends) / (window.innerWidth / perPage));
         return String(Math.max(screens * perPage - 1, Math.min(column + 1, screens * perPage)));
     }
 
