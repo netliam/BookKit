@@ -79,6 +79,7 @@ final class BKPageWebViewController: BKViewController {
         let webView: BKWebView
         let spineIndex: Int
         let pageCount: Int
+        let columnCount: Int?
         let layoutSize: CGSize
     }
 
@@ -296,6 +297,7 @@ final class BKPageWebViewController: BKViewController {
         let recycled = RecycledWebView(webView: webView,
                                        spineIndex: spineIndex,
                                        pageCount: pageCount,
+                                       columnCount: columnCount,
                                        layoutSize: webView.bounds.size)
         webView.navigationDelegate = nil
         #if os(macOS)
@@ -331,6 +333,8 @@ final class BKPageWebViewController: BKViewController {
         // Same chapter, same size: the DOM is already paginated and highlighted, just move to our page.
         if let recycled, recycled.spineIndex == spineIndex, recycled.layoutSize == webView.bounds.size {
             self.recycled = nil
+            // paginate() is skipped, and it's what counts the columns.
+            columnCount = recycled.columnCount
             Task { [weak self] in
                 await self?.showPage(count: recycled.pageCount, highlightsLoaded: true)
             }
