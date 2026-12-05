@@ -23,4 +23,10 @@ enum BKReaderChrome {
     static let buttonSize: CGFloat = 44
     /// Default height of the Themes & Settings card (it can be dragged to full height).
     static let settingsSheetHeight: CGFloat = 560
+
+    /// Room above and below the text for the controls shown; none where an app draws its own.
+    static func insets(for controls: BKReaderControls) -> (top: CGFloat, bottom: CGFloat) {
+        (controls.isDisjoint(with: [.closeButton, .bookmarkButton, .status, .readingInfo]) ? 0 : topInset,
+         controls.isDisjoint(with: [.progress, .menuButton, .readingInfo]) ? 0 : bottomInset)
+    }
 }

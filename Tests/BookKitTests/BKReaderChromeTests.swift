@@ -54,4 +54,11 @@ struct BKReaderChromeTests {
         // No whole-book page until the book has been counted.
         #expect(reader.readingPageText.isEmpty)
     }
+
+    @Test func pagesMakeRoomOnlyForTheControlsShown() {
+        #expect(BKReaderChrome.insets(for: .all) == (BKReaderChrome.topInset, BKReaderChrome.bottomInset))
+        #expect(BKReaderChrome.insets(for: []) == (0, 0))
+        #expect(BKReaderChrome.insets(for: .closeButton) == (BKReaderChrome.topInset, 0))
+        #expect(BKReaderChrome.insets(for: .progress) == (0, BKReaderChrome.bottomInset))
+    }
 }
