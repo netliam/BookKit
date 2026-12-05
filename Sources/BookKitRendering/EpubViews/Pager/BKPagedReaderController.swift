@@ -55,6 +55,8 @@ final class BKPagedReaderController: BKViewController {
     private var swipeDelta: CGSize = .zero
     /// When a mouse wheel last turned the page, so one flick doesn't turn many.
     private var lastWheelTurn: Date = .distantPast
+    /// Counts `show` calls, so an animation that ends after a newer turn leaves that turn's page alone.
+    private var showCount = 0
     #else
     private(set) var pageViewController: UIPageViewController?
     #endif
@@ -317,49 +319,75 @@ final class BKPagedReaderController: BKViewController {
     }
 
     #if os(macOS)
-    /// Puts `page` on screen in place of the page there now. A page turn (`turningForward` set) slides
-    /// or fades it in, as the Page Turn setting says; a jump (contents, search, a mark) doesn't.
+    /// Puts `page` on screen in place of the page there now. A page turn (`turningForward` set) moves
+    /// it like a stack of paper, or fades it in, as the Page Turn setting says; a jump (contents,
+    /// search, a mark) doesn't animate.
+    ///
+    /// Slide moves one sheet: forward, the old page lifts off to the left, showing the new one under
+    /// it; back, the previous page comes back from the left over the current one.
     private func show(_ page: BKPageWebViewController, turningForward: Bool? = nil) {
         let old = shownPage.flatMap { $0 === page ? nil : $0 }
         old?.removeFromParent()
         if page.parent !== self { addChild(page) }
         page.view.wantsLayer = true
         page.view.layer?.removeAllAnimations()
+        page.view.layer?.shadowOpacity = 0
         page.view.alphaValue = 1
         page.view.frame = view.bounds
         page.view.autoresizingMask = [.width, .height]
-        // Above the preload container (and so hiding the pages loading in it).
-        view.addSubview(page.view)
         shownPage = page
+        showCount += 1
+        let turn = showCount
 
-        guard let old else { return }
         let transition = userPreferences.getPageTransition()
-        guard let forward = turningForward, transition != .none,
+        guard let old, let forward = turningForward, transition != .none,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            old.view.removeFromSuperview()
+            // Above the preload container (and so hiding the pages loading in it).
+            view.addSubview(page.view)
+            old?.view.removeFromSuperview()
             return
         }
-        // Forward: the new page comes in from the right and the old one leaves to the left.
-        let shift = (forward ? 1 : -1) * view.bounds.width
-        if transition == .slide {
-            page.view.frame = view.bounds.offsetBy(dx: shift, dy: 0)
-        } else {
+        let offscreen = view.bounds.offsetBy(dx: -view.bounds.width, dy: 0)
+        let moving: NSView
+        switch transition {
+        case .slide where forward:
+            view.addSubview(page.view, positioned: .below, relativeTo: old.view)
+            moving = old.view
+        case .slide:
+            view.addSubview(page.view)
+            page.view.frame = offscreen
+            moving = page.view
+        default:
+            view.addSubview(page.view)
             page.view.alphaValue = 0
+            moving = page.view
+        }
+        if transition == .slide, let layer = moving.layer {
+            // A soft edge on the side over the stack, so it reads as a sheet lifting off.
+            layer.masksToBounds = false
+            layer.shadowColor = NSColor.black.cgColor
+            layer.shadowOffset = CGSize(width: 4, height: 0)
+            layer.shadowRadius = 8
+            layer.shadowOpacity = 0.25
+            layer.shadowPath = CGPath(rect: CGRect(origin: .zero, size: view.bounds.size), transform: nil)
         }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.25
             context.allowsImplicitAnimation = true
-            if transition == .slide {
-                page.view.animator().frame = view.bounds
-                old.view.animator().frame = view.bounds.offsetBy(dx: -shift, dy: 0)
-            } else {
-                page.view.animator().alphaValue = 1
+            switch transition {
+            case .slide where forward: old.view.animator().frame = offscreen
+            case .slide: page.view.animator().frame = view.bounds
+            default: page.view.animator().alphaValue = 1
             }
-        }, completionHandler: { [weak self, weak old] in
-            // Unless a quick turn back has put it on screen again.
-            guard let old, old !== self?.shownPage else { return }
+        }, completionHandler: { [weak self, weak old, weak moving] in
+            guard let self else { return }
+            // After a newer turn, leave the shadow: that turn may be moving this page, and `show` clears
+            // it whenever a page comes back on screen.
+            if turn == self.showCount { moving?.layer?.shadowOpacity = 0 }
+            // Unless a quick turn back has put the old page on screen again.
+            guard let old, old !== self.shownPage else { return }
             old.view.removeFromSuperview()
-            old.view.frame = self?.view.bounds ?? old.view.frame
+            old.view.frame = self.view.bounds
         })
     }
 

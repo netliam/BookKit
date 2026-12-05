@@ -137,7 +137,7 @@ struct BKMacReaderTests {
         #expect(back.spineIndex == 0 && back.pageIndex == pageCount - 1)
     }
 
-    /// Handoff #23: a turn slides (or fades) the old page away; None swaps at once.
+    /// Handoff #23 and #25: a turn moves one sheet of a stack (or fades); None swaps at once.
     @Test(arguments: [BKPageTransition.slide, .fade, .none])
     func pageTurnsAnimate(_ transition: BKPageTransition) async throws {
         let preferences = BKUserPreferencesMock()
@@ -153,8 +153,29 @@ struct BKMacReaderTests {
         #expect(second !== first)
         // The old page stays on screen while it animates away.
         #expect((first.view.superview != nil) == (transition != .none))
+        let subviews = controller.view.subviews
+        if transition == .slide {
+            // Handoff #25: a stack. Forward, the new page waits under the old one, which lifts off.
+            #expect(subviews.firstIndex(of: second.view)! < subviews.firstIndex(of: first.view)!)
+            #expect(second.view.frame == controller.view.bounds)
+            #expect(first.view.layer?.shadowOpacity == 0.25)
+        }
         try await waitUntil(timeout: 2) { first.view.superview == nil }
         #expect(second.view.frame == controller.view.bounds && second.view.alphaValue == 1)
+        #expect(first.view.layer?.shadowOpacity ?? 0 == 0)
+
+        // Back: the previous page comes back over the current one, which stays still.
+        try await waitUntil { first.isLoaded }
+        controller.turnPage(forward: false)
+        #expect(controller.currentPage === first)
+        if transition == .slide {
+            let subviews = controller.view.subviews
+            #expect(subviews.firstIndex(of: first.view)! > subviews.firstIndex(of: second.view)!)
+            #expect(second.view.frame == controller.view.bounds)
+            #expect(first.view.layer?.shadowOpacity == 0.25)
+        }
+        try await waitUntil(timeout: 2) { second.view.superview == nil }
+        #expect(first.view.frame == controller.view.bounds && first.view.layer?.shadowOpacity ?? 0 == 0)
     }
 
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {
