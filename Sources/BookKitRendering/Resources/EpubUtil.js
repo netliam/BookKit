@@ -354,6 +354,14 @@
     // `highlight_search` is the class the coords helpers (getOffset, getNodePos, filterByClass)
     // already skip, so saved positions and highlights stay valid around search marks.
     function highlightSearchOccurrence(query, occurrence, vertical) {
+        // Only one match is marked at a time: unwrap the previous one, merging its text back.
+        document.querySelectorAll('.highlight_search').forEach(function (el) {
+            const parent = el.parentNode;
+            if (!parent) return;
+            while (el.firstChild) parent.insertBefore(el.firstChild, el);
+            parent.removeChild(el);
+            parent.normalize();
+        });
         if (!query) return '-1';
         const nodes = searchableTextNodes();
         const starts = [];

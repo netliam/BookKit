@@ -86,6 +86,16 @@ struct BKSearchHighlightJSTests {
         #expect(pages[1] > 0)
     }
 
+    @Test func markingAMatchClearsThePreviousOne() async throws {
+        let webView = try await loadPage(body: "<p>one match, <b>two</b> match</p>")
+        _ = try await webView.evaluateJavaScript("highlightSearchOccurrence('match', 0, false)")
+        _ = try await webView.evaluateJavaScript("highlightSearchOccurrence('match', 1, false)")
+        #expect(try await webView.evaluateJavaScript("document.querySelectorAll('.highlight_search').length") as? Int == 1)
+        // The first match's text is merged back, as coords expect.
+        #expect(try await webView.evaluateJavaScript("document.querySelector('p').firstChild.nodeValue") as? String
+                == "one match, ")
+    }
+
     @Test func reportsMissingOccurrences() async throws {
         let webView = try await loadPage(body: "<p>one match</p>")
         let page = try await webView.evaluateJavaScript("highlightSearchOccurrence('match', 1, false)") as? String
