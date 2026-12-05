@@ -894,11 +894,13 @@ final class BKPagedReaderController: BKViewController {
 
         Task { [weak self, weak current] in
             guard let current, let coords = await current.currentPageCoords() else { return }
-            self?.onAction(.coordsFirstNodeOfPage(orientation: .horizontal,
-                                                  spineIndex: current.spineIndex,
-                                                  coords: coords,
-                                                  isBookMark: false),
-                           chapterURL)
+            // Replies can arrive out of order: an older page's mustn't overwrite the position.
+            guard let self, self.currentPage === current else { return }
+            self.onAction(.coordsFirstNodeOfPage(orientation: .horizontal,
+                                                 spineIndex: current.spineIndex,
+                                                 coords: coords,
+                                                 isBookMark: false),
+                          chapterURL)
         }
     }
 }
