@@ -60,15 +60,15 @@ final class BKPageWebViewController: BKViewController {
             case .getHorizontalPageCount:
                 return "getHorizontalPageCount()"
             case .getPageFromCoordsHorizontal(let coords):
-                return "getPageFromCoordsHorizontal(\(coords.jsStringLiteral))"
+                return "getPageFromCoordsHorizontal(\(coords.jsLiteral))"
             case .scrollToHorizontalPage(let page):
                 return "scrollToHorizontalPage(\(page))"
             case .getCoordsFirstNodeOfPageHorizontal(let page):
                 return "getCoordsFirstNodeOfPageHorizontal(\(page))"
             case let .highlightSearchOccurrence(query, occurrence):
-                return "highlightSearchOccurrence(\(query.jsStringLiteral), \(occurrence), false)"
+                return "highlightSearchOccurrence(\(query.jsLiteral), \(occurrence), false)"
             case .getPageForElementId(let id):
-                return "getPageForElementId(\(id.jsStringLiteral), false)"
+                return "getPageForElementId(\(id.jsLiteral), false)"
             }
         }
     }
@@ -634,14 +634,4 @@ private final class BKPageRouter: BKWebViewRouterProtocol {
     var currentSpineIndex: Int { spineIndex }
     var currentBook: BKEpubBook? { page?.currentBook }
     var configuration: BKReaderConfiguration { page?.configuration ?? BKReaderConfiguration() }
-}
-
-private extension String {
-    var jsStringLiteral: String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [self]),
-              let literal = String(data: data, encoding: .utf8) else {
-            return "\"\""
-        }
-        return String(literal.dropFirst().dropLast())
-    }
 }

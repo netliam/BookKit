@@ -38,7 +38,7 @@ public final class BKCFIConverter {
     /// `epubcfi(/6/N[idref]!…)` for a position (`"a"`) or a highlight range (`"a,b"`).
     public func cfi(fromCoords coords: String, spineIndex: Int) async -> String? {
         guard book.spine.indices.contains(spineIndex), await load(spineIndex),
-              let path = try? await webView?.evaluateJavaScriptAsync("coordsToSourceCFI(\(Self.jsLiteral(coords)))"),
+              let path = try? await webView?.evaluateJavaScriptAsync("coordsToSourceCFI(\(coords.jsLiteral))"),
               !path.isEmpty else { return nil }
         return "epubcfi(\(Self.spineStep(spineIndex, in: book))!\(path))"
     }
@@ -46,7 +46,7 @@ public final class BKCFIConverter {
     /// The chapter and coords a CFI points to (a point, or a range as `"a,b"`).
     public func coords(fromCFI cfi: String) async -> (spineIndex: Int, coords: String)? {
         guard let (spineIndex, path) = Self.split(cfi, in: book), await load(spineIndex),
-              let coords = try? await webView?.evaluateJavaScriptAsync("sourceCFIToCoords(\(Self.jsLiteral(path)))"),
+              let coords = try? await webView?.evaluateJavaScriptAsync("sourceCFIToCoords(\(path.jsLiteral))"),
               !coords.isEmpty else { return nil }
         return (spineIndex, coords)
     }
@@ -99,11 +99,5 @@ public final class BKCFIConverter {
         }
         loadedSpineIndex = spineIndex
         return true
-    }
-
-    private static func jsLiteral(_ string: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [string]),
-              let array = String(data: data, encoding: .utf8) else { return "\"\"" }
-        return String(array.dropFirst().dropLast())
     }
 }

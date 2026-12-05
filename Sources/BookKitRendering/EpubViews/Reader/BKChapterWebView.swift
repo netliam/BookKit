@@ -145,7 +145,6 @@ struct BKChapterWebView {
             webView.bkFade(to: 0, duration: BKChapterWebView.Constants.fadeDuration)
             viewModel.onAction(.canTouch(enable: false))
         }
-        context.coordinator.readAccessURL = viewModel.readAccessURL
     }
 
     func makeCoordinator() -> Coordinator {

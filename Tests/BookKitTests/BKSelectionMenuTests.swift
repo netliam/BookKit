@@ -518,8 +518,8 @@ extension WebKitBackedTests {
                 return [r.left + r.width / 2, r.top + r.height / 2];
             })()
             """) as? [Double])
-            #expect(try await webView.evaluateJavaScript("isHighlightAtPoint(\(point[0]), \(point[1]))") as? String == "true")
-            #expect(try await webView.evaluateJavaScript("isHighlightAtPoint(\(point[0]), 400)") as? String == "false")
+            #expect(try await webView.evaluateJavaScript("isTappableAtPoint(\(point[0]), \(point[1]))") as? String == "true")
+            #expect(try await webView.evaluateJavaScript("isTappableAtPoint(\(point[0]), 400)") as? String == "false")
         }
     }
 }

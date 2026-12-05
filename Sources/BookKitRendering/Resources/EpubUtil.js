@@ -179,8 +179,6 @@
         window.scrollTo(0, window.innerHeight * page);
         return page;
     }
-    
-    function scrollToFirstHorizontalPage() { return scrollToFirstPage(); }
 
     // Paged reader helpers. They return Strings because the native bridge only reads String results.
     function getHorizontalPageCount() {
@@ -781,36 +779,12 @@
     function getNodeFromCoord(mark, ifrDoc) {
         const levels = mark.split(',')[0].split('>');
         let current = ifrDoc;
-        let nodesEnd;
         for (let i = 0; i < levels.length - 1; i++) {
             const idx = parseInt(levels[i], 10);
             if (!current) break;
-            const nodes = childrenFiltered(current, filterByClass);
-            nodesEnd = current.childNodes;
-            current = nodes[idx];
-        }
-        if (nodesEnd && nodesEnd.length > 1) {
-            const nodes = childrenFiltered(current ? current.parentNode : null, filterByClass);
-            if (nodesEnd.length > nodes.length) {
-                let acc = 0;
-                for (let i = 0; i < nodesEnd.length; i++) {
-                    current = nodesEnd[i];
-                    acc += getLengthNode(current);
-                    if (acc > parseInt(levels[levels.length - 1], 10)) break;
-                }
-            }
+            current = childrenFiltered(current, filterByClass)[idx];
         }
         return current;
-    }
-    
-    function getLengthNode(node) {
-        const nodes = node && node.childNodes ? node.childNodes : [];
-        if (nodes.length > 0) {
-            let count = 0;
-            for (let i = 0; i < nodes.length; i++) count += getLengthNode(nodes[i]);
-            return count;
-        }
-        return 0;
     }
     
     // --------------------------------------------------
@@ -872,14 +846,6 @@
             focusCoord = getCoordFromNode(sel.focusNode, sel.focusOffset);
         } catch (err) { return String(err); }
         return isSelectionBackwards() ? (focusCoord + ',' + anchorCoord) : (anchorCoord + ',' + focusCoord);
-    }
-    
-    function highlightSelection(mark_type) {
-        try {
-            const text = String(window.getSelection().toString());
-            const coords = getCoordsFromSelection();
-            return coords + '[QL_GAP]' + text;
-        } catch (err) { return String(err); }
     }
     
     function highlightCoords(mark, mark_type, guid, text, color) {
@@ -1230,12 +1196,6 @@
         return parts.length ? uuid : null;
     }
     
-    // Whether a highlight is drawn at the viewport point, so a tap there isn't also a page tap.
-    function isHighlightAtPoint(x, y) {
-        const el = document.elementFromPoint(x, y);
-        return (el && el.closest && el.closest('[' + HIGHLIGHT_ATTR + ']')) ? 'true' : 'false';
-    }
-    
     // Whether a tap at the viewport point lands on a highlight or a link, which handle it themselves,
     // so it isn't also a page tap (controls, or turning the page).
     function isTappableAtPoint(x, y) {
@@ -1382,54 +1342,6 @@
         return JSON.stringify(result);
     }
     
-    function clearTextSelection() {
-        const sel = window.getSelection && window.getSelection();
-        if (!sel) return;
-        if (sel.empty) sel.empty();
-        else if (sel.removeAllRanges) sel.removeAllRanges();
-        else if (document.selection) document.selection.empty();
-    }
-    
-    // --------------------------------------------------
-    // Selection bridge (same API, minor cleanups)
-    // --------------------------------------------------
-    (function(){
-        const HANDLER = 'selectionChanged';
-        function installSelectionBridge() {
-            if (window.__bk_selection_listener) document.removeEventListener('selectionchange', window.__bk_selection_listener, true);
-            let lastKey = '';
-            let lastSentAt = 0;
-            let to = null;
-            const buildKey = (sel)=> sel && sel.rangeCount ? sel.toString() : '';
-            function notify(){
-                try{
-                    const sel = window.getSelection();
-                    const text = sel ? sel.toString() : '';
-                    const now = Date.now();
-                    if (!text){
-                        const key = '';
-                        if (lastKey !== key || (now - lastSentAt) > 250){
-                            if (window.webkit?.messageHandlers?.[HANDLER]) window.webkit.messageHandlers[HANDLER].postMessage({ text: '' });
-                            lastKey = key; lastSentAt = now;
-                        }
-                        return;
-                    }
-                    const key = buildKey(sel);
-                    if (key === lastKey && (now - lastSentAt) < 250) return;
-                    if (window.webkit?.messageHandlers?.[HANDLER]) window.webkit.messageHandlers[HANDLER].postMessage({ text });
-                    lastKey = key; lastSentAt = now;
-                } catch (_) {}
-            }
-            function debounced(){ if (to) clearTimeout(to); to = setTimeout(notify, 120); }
-            document.addEventListener('selectionchange', debounced, true);
-            window.__bk_selection_listener = debounced;
-        }
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installSelectionBridge, { once: true });
-        else installSelectionBridge();
-        window.EpubUtil = window.EpubUtil || {};
-        window.EpubUtil.installSelectionBridge = installSelectionBridge;
-    })();
-    
     // --------------------------------------------------
     // Public API (preserve legacy globals)
     // --------------------------------------------------
@@ -1438,7 +1350,6 @@
         applyFixedLayout,
         columnsPerPage,
         scrollToLastHorizontalPage,
-        scrollToFirstHorizontalPage,
         getHorizontalPageCount,
         getColumnCount,
         getPageFromCoordsHorizontal,
@@ -1466,14 +1377,12 @@
         zeroFilling,
         getNodeFromCoordFix,
         getNodeFromCoord,
-        getLengthNode,
         filterByClass,
         getFirstNodeVisibleHorizontal,
         getFirstNodeVisibleVertical,
         getCoordsFirstNodeOfPageHorizontal,
         getCoordsFirstNodeOfPageVertical,
         getCoordsFromSelection,
-        highlightSelection,
         highlightCoords,
         isSelectionBackwards,
         getPageFromCoords,
@@ -1482,7 +1391,6 @@
         checkIfValid,
         scrollToFirstPage,
         rectsForSelection,
-        clearTextSelection,
         normalizedSelectionRange,
         wrapRange,
         highlightSelectionInPlace,
@@ -1491,7 +1399,6 @@
         setHighlightNoteById,
         layoutNoteMarkers,
         removeHighlightById,
-        isHighlightAtPoint,
         isTappableAtPoint,
         linkAction,
         imageAction,

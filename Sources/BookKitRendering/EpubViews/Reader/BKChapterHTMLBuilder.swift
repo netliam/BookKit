@@ -35,10 +35,7 @@ enum BKChapterHTMLBuilder {
 
         // Links resolve against the chapter file (see `linkAction` in EpubUtil.js); the page's base
         // URL is only its folder.
-        let chapterURL = URL(fileURLWithPath: contentsOfFile).absoluteString
-        let chapterURLLiteral = (try? JSONSerialization.data(withJSONObject: [chapterURL]))
-            .flatMap { String(data: $0, encoding: .utf8) }
-            .map { String($0.dropFirst().dropLast()) } ?? "\"\""
+        let chapterURLLiteral = URL(fileURLWithPath: contentsOfFile).absoluteString.jsLiteral
         let fontChoice = userPreferences.getFontChoice()
         // A host font: its rules are in the layout style; built-in fonts are classes on <html>.
         let hostFont = fonts.first { $0.storageKey == fontChoice }

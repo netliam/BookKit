@@ -29,7 +29,6 @@ extension BKChapterWebView {
         case scrollToHorizontalPage(Int)
         case scrollToVerticalPage(Int)
         case getPageForElementId(String, vertical: Bool)
-        case clearTextSelection
 
         var rawValue: String {
             switch self {
@@ -48,19 +47,17 @@ extension BKChapterWebView {
             case .getCoordsFirstNodeOfPageVertical(let page):
                 return "getCoordsFirstNodeOfPageVertical(\(page))"
             case .scrollToCoordsHorizontal(let coords):
-                return "scrollToCoordsHorizontal(\(coords.jsStringLiteral))"
+                return "scrollToCoordsHorizontal(\(coords.jsLiteral))"
             case .scrollToCoordsVertical(let coords):
-                return "scrollToCoordsVertical(\(coords.jsStringLiteral))"
+                return "scrollToCoordsVertical(\(coords.jsLiteral))"
             case let .highlightSearchOccurrence(query, occurrence, vertical):
-                return "highlightSearchOccurrence(\(query.jsStringLiteral), \(occurrence), \(vertical))"
+                return "highlightSearchOccurrence(\(query.jsLiteral), \(occurrence), \(vertical))"
             case .scrollToHorizontalPage(let page):
                 return "scrollToHorizontalPage(\(page))"
             case .scrollToVerticalPage(let page):
                 return "scrollToVerticalPage(\(page))"
             case let .getPageForElementId(id, vertical):
-                return "getPageForElementId(\(id.jsStringLiteral), \(vertical))"
-            case .clearTextSelection:
-                return "clearTextSelection()"
+                return "getPageForElementId(\(id.jsLiteral), \(vertical))"
             }
         }
     }
@@ -68,7 +65,6 @@ extension BKChapterWebView {
     final class Coordinator: NSObject, WKNavigationDelegate {
 
         var currentChapterURL: URL?
-        var readAccessURL: URL?
         weak var lazyWebView: BKWebView?
         /// Theme the loaded chapter is drawn in, to recolor it in place when only colors change.
         var appliedAppearance: BKReaderAppearance?
@@ -85,16 +81,13 @@ extension BKChapterWebView {
         var scrollDelta: CGFloat = 0
         #endif
 
-        let opensExternalLinks: Bool
         let spineIndex: Int
         let userPreferences: BKUserPreferencesProtocol
         let onAction: (BKChapterViewAction) -> Void
 
-        init(opensExternalLinks: Bool = true,
-             spineIndex: Int,
+        init(spineIndex: Int,
              userPreferences: BKUserPreferencesProtocol,
              onAction: @escaping (BKChapterViewAction) -> Void) {
-            self.opensExternalLinks = opensExternalLinks
             self.spineIndex = spineIndex
             self.userPreferences = userPreferences
             self.onAction = onAction
@@ -524,24 +517,5 @@ private extension BKChapterWebView.Coordinator {
         return try? await webView?.evaluateJavaScriptAsync(
             coordsFirstNodeOfPage(zeroBasedPage).rawValue
         ) as? String
-    }
-
-    func removeSelectedText(_ webView: BKWebView?) {
-        Task { @MainActor in
-            _ = try? await webView?.evaluateJavaScriptAsync(
-                BKChapterWebView.JSMethod.clearTextSelection.rawValue
-            )
-        }
-    }
-}
-
-private extension String {
-    var jsStringLiteral: String {
-        guard JSONSerialization.isValidJSONObject([self]),
-              let data = try? JSONSerialization.data(withJSONObject: [self]),
-              let literal = String(data: data, encoding: .utf8) else {
-            return "\"\""
-        }
-        return String(literal.dropFirst().dropLast())
     }
 }
