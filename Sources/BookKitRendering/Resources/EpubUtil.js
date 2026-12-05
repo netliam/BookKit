@@ -815,28 +815,30 @@
         return arr.filter(isElementVisible);
     }
     
+    // The first element starting on or after `page`; when none does (the page only holds the tail
+    // of an earlier one), the last element starting before it, so the position stays near the page.
     function getFirstNodeVisibleHorizontal(page) {
         const arr = listVisibleNonContainer();
-        let first = undefined;
+        let last = undefined;
         for (let i = 0; i < arr.length; i++) {
             const el = arr[i];
             if (!filterByClass(el)) continue;
-            if (typeof first === 'undefined') first = el;
-            if (offsetOf(el).left >= page * window.innerWidth) { first = el; break; }
+            if (offsetOf(el).left >= page * window.innerWidth) return el;
+            last = el;
         }
-        return first || document.body;
+        return last || document.body;
     }
-    
+
     function getFirstNodeVisibleVertical(page) {
         const arr = listVisibleNonContainer();
-        let first = undefined;
+        let last = undefined;
         for (let i = 0; i < arr.length; i++) {
             const el = arr[i];
             if (!filterByClass(el)) continue;
-            if (typeof first === 'undefined') first = el;
-            if (offsetOf(el).top >= page * window.innerHeight) { first = el; break; }
+            if (offsetOf(el).top >= page * window.innerHeight) return el;
+            last = el;
         }
-        return first || document.body;
+        return last || document.body;
     }
     
     function getCoordsFirstNodeOfPageHorizontal(currentPage) {
