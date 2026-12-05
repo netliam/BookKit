@@ -57,6 +57,8 @@ final class BKBookPaginator {
     var locators: ((Int) -> [Locator])?
     /// Called after each chapter is counted.
     var onChange: (() -> Void)?
+    /// The chapter on screen. Counting starts there and works outward, so its neighbours are exact first.
+    var currentSpineIndex: (() -> Int)?
     /// File where finished counts are saved, so the same layout opens with its page numbers.
     /// `nil` counts every time.
     var cacheURL: URL?
@@ -185,7 +187,7 @@ final class BKBookPaginator {
         let loader = BKPageLoader()
         webView.navigationDelegate = loader
 
-        for spineIndex in book.spine.indices where pageCounts[spineIndex] == nil {
+        while let spineIndex = nextChapterToCount() {
             guard !Task.isCancelled else { return }
             guard let chapterURL = book.chapterURL(forSpineIndex: spineIndex) else {
                 record(1, for: spineIndex)
@@ -223,6 +225,13 @@ final class BKBookPaginator {
         if isComplete { saveCache(layout) }
     }
 
+    /// The uncounted chapter nearest the one on screen; at the same distance, the one after it first.
+    private func nextChapterToCount() -> Int? {
+        let current = currentSpineIndex?() ?? 0
+        return book.spine.indices.filter { pageCounts[$0] == nil }
+            .min { (abs($0 - current), $0 < current ? 1 : 0) < (abs($1 - current), $1 < current ? 1 : 0) }
+    }
+
     // MARK: Saved counts
 
     /// One finished count. A file holds the latest few for a book, one per layout.
@@ -241,6 +250,13 @@ final class BKBookPaginator {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
               let name = bookId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return caches.appendingPathComponent("BookKit/PageCounts/\(name).json")
+    }
+
+    /// The latest complete saved count of any layout, for estimating pages until this layout is counted.
+    func latestSavedCounts() -> (pageCounts: [Int: Int], columnCounts: [Int: Int])? {
+        guard let saved = savedCounts().first(where: { Set($0.pageCounts.keys) == Set(book.spine.indices) })
+        else { return nil }
+        return (saved.pageCounts, saved.columnCounts)
     }
 
     private func savedCounts() -> [SavedCount] {

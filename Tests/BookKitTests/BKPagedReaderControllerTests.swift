@@ -37,7 +37,7 @@ struct BKPagedReaderControllerTests {
     }
 
     /// Chapter 1 is long enough for several pages; chapter 2 fits on one.
-    private func makeBook() throws -> BKEpubBook {
+    private func makeBook(shortChapters: Int = 1) throws -> BKEpubBook {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let text = root.appendingPathComponent("OEBPS/Text", isDirectory: true)
@@ -45,7 +45,7 @@ struct BKPagedReaderControllerTests {
 
         let paragraph = "<p>\(String(repeating: "Call me Ishmael. Some years ago, never mind how long precisely. ", count: 12))</p>"
         let bodies = [String(repeating: paragraph, count: 20) + "<p id=\"deep\">Deep target paragraph.</p>" + String(repeating: paragraph, count: 5),
-                      "<p>Short chapter.</p>"]
+                     ] + Array(repeating: "<p>Short chapter.</p>", count: shortChapters)
         var manifest: [BKManifestItem] = []
         var spine: [BKSpineItem] = []
         for (index, body) in bodies.enumerated() {
@@ -336,6 +336,30 @@ struct BKPagedReaderControllerTests {
         #expect(marked.pageCounts[0] == nil && marked.pageCounts.count == book.spine.count - 1)
         try await waitUntil(timeout: 20) { marked.isComplete }
         #expect(marked.pageCounts == first.pageCounts)
+    }
+
+    /// Handoff #28: after a text size change the chapter on screen is counted first, then outward, so the
+    /// pages around the reader are exact soonest; another layout's saved count estimates the rest meanwhile.
+    @Test func countStartsAtTheCurrentChapter() async throws {
+        let book = try makeBook(shortChapters: 4)
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/counts.json")
+        defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
+        let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+        paginator.cacheURL = cacheURL
+        paginator.currentSpineIndex = { 2 }
+        var order: [Int] = []
+        paginator.onChange = {
+            order += paginator.pageCounts.keys.filter { !order.contains($0) }.sorted()
+        }
+        #expect(paginator.latestSavedCounts() == nil)
+        paginator.paginate(layout: .init(pageSize: CGSize(width: 342, height: 700), isVertical: false, styleId: "test"),
+                           appearance: Self.appearance)
+        try await waitUntil(timeout: 20) { paginator.isComplete }
+        #expect(order == [2, 3, 1, 4, 0])
+
+        let reopened = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+        reopened.cacheURL = cacheURL
+        #expect(reopened.latestSavedCounts()?.pageCounts == paginator.pageCounts)
     }
 
     /// Search results list exact pages: the paginator finds each match where the reader opens it.

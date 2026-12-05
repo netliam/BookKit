@@ -98,6 +98,9 @@ public struct BKVisiblePages: Equatable, Sendable {
     /// Pages of the chapter, 1-based (EPUB).
     public let chapter: ClosedRange<Int>?
     public let chapterTotal: Int?
+    /// `book` and `bookTotal` are scaled from another layout's count while this one is still counted
+    /// (just after a text size change); exact pages replace them chapter by chapter.
+    public var isEstimate = false
 
     /// Pages after the last one on screen, to the end of the chapter (EPUB).
     public var pagesLeftInChapter: Int? {

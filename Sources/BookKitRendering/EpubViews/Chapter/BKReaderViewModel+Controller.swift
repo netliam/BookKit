@@ -74,8 +74,10 @@ extension BKReaderViewModel: BKReaderControllerSource {
         }
         let before = (0..<currentSelection).reduce(0) { $0 + (counts[$1] ?? 0) }
         let total = (0..<bookSpines.count).reduce(0) { $0 + (counts[$1] ?? 0) }
-        return BKVisiblePages(book: (before + chapter.lowerBound)...(before + chapter.upperBound), bookTotal: total,
-                              chapter: chapter, chapterTotal: columns)
+        var pages = BKVisiblePages(book: (before + chapter.lowerBound)...(before + chapter.upperBound),
+                                   bookTotal: total, chapter: chapter, chapterTotal: columns)
+        pages.isEstimate = bookColumnCounts.count < bookSpines.count
+        return pages
     }
 
     func controllerClose() {

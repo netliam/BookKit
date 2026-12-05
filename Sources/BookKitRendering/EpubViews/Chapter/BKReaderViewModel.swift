@@ -174,6 +174,12 @@ final class BKReaderViewModel: ObservableObject {
         paginator.locators = { [weak self] spineIndex in
             self?.locators(in: spineIndex) ?? []
         }
+        paginator.currentSpineIndex = { [weak self] in self?.currentSelection ?? 0 }
+        // Another layout's count (a different text size or window) estimates pages until this one is counted.
+        if let saved = paginator.latestSavedCounts() {
+            lastCompleteBookPageCounts = saved.pageCounts
+            lastCompleteBookColumnCounts = saved.columnCounts
+        }
         paginator.onChange = { [weak self] in
             guard let self else { return }
             self.bookPageCounts = self.paginator.pageCounts
