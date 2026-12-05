@@ -47,11 +47,11 @@ public struct BKEpubParser {
 
         var toc: [BKTocNode] = []
         if let ncx = ncxItem {
-            let ncxURL = opfDirectory.appendingPathComponent(ncx.href)
+            let ncxURL = opfDirectory.appendingPathComponent(ncx.href.removingPercentEncoding ?? ncx.href)
             let ncxParser = BKNCXParser()
             toc = (try? ncxParser.parse(ncxURL: ncxURL)) ?? []
         } else if let nav = navItem {
-            let navURL = opfDirectory.appendingPathComponent(nav.href)
+            let navURL = opfDirectory.appendingPathComponent(nav.href.removingPercentEncoding ?? nav.href)
             let navParser = BKNavXHTMLParser()
             toc = (try? navParser.parse(navURL: navURL)) ?? []
         }
