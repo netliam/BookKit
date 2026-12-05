@@ -8,7 +8,7 @@
 import Foundation
 import CryptoKit
 
-private extension String {
+extension String {
     func sha256() -> String {
         let data = Data(self.utf8)
         if #available(iOS 13.0, macOS 10.15, *) {
