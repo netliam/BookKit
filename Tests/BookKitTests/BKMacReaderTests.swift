@@ -159,12 +159,18 @@ struct BKMacReaderTests {
             #expect(subviews.firstIndex(of: second.view)! < subviews.firstIndex(of: first.view)!)
             #expect(second.view.frame == controller.view.bounds)
             #expect(first.view.layer?.shadowOpacity == 0.25)
+            // It slides from where it is to past the left edge, shadow and all.
+            let slide = try #require(first.view.layer?.animation(forKey: "bkPageTurn") as? CABasicAnimation)
+            #expect(slide.keyPath == "transform.translation.x")
+            #expect(slide.fromValue as? CGFloat == 0)
+            #expect((slide.toValue as? CGFloat ?? 0) < -controller.view.bounds.width - 12)
+            try await expectPartway(first.view, between: -controller.view.bounds.width, and: 0)
         }
         try await waitUntil(timeout: 2) { first.view.superview == nil }
         #expect(second.view.frame == controller.view.bounds && second.view.alphaValue == 1)
         #expect(first.view.layer?.shadowOpacity ?? 0 == 0)
 
-        // Back: the previous page comes back over the current one, which stays still.
+        // Back: the previous page comes in from the right over the current one, which stays still.
         try await waitUntil { first.isLoaded }
         controller.turnPage(forward: false)
         #expect(controller.currentPage === first)
@@ -172,10 +178,23 @@ struct BKMacReaderTests {
             let subviews = controller.view.subviews
             #expect(subviews.firstIndex(of: first.view)! > subviews.firstIndex(of: second.view)!)
             #expect(second.view.frame == controller.view.bounds)
+            #expect(second.view.layer?.animation(forKey: "bkPageTurn") == nil)
             #expect(first.view.layer?.shadowOpacity == 0.25)
+            let slide = try #require(first.view.layer?.animation(forKey: "bkPageTurn") as? CABasicAnimation)
+            #expect((slide.fromValue as? CGFloat ?? 0) > controller.view.bounds.width + 12)
+            #expect(slide.toValue as? CGFloat == 0)
+            try await expectPartway(first.view, between: 0, and: controller.view.bounds.width)
         }
         try await waitUntil(timeout: 2) { second.view.superview == nil }
         #expect(first.view.frame == controller.view.bounds && first.view.layer?.shadowOpacity ?? 0 == 0)
+        #expect(first.view.layer?.animation(forKey: "bkPageTurn") == nil)
+    }
+
+    /// Midway through a turn the page is on its way, not at either end (a slide, not a jump or a fade).
+    private func expectPartway(_ view: NSView, between low: CGFloat, and high: CGFloat) async throws {
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let x = view.layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0
+        #expect(x > low + 10 && x < high - 10, "translation \(x)")
     }
 
     @Test func selectedTextIsHighlightedAndTheMenuIsTheReaders() async throws {

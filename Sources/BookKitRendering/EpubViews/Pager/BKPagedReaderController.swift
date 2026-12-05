@@ -41,6 +41,8 @@ final class BKPagedReaderController: BKViewController {
     private enum Constants {
         /// Width of the page-turning tap zones at each edge, as a fraction of the page.
         static let edgeTapFraction: CGFloat = 0.2
+        /// How far a turning page's shadow reaches past its edge (radius plus offset, with room).
+        static let turnShadowReach: CGFloat = 24
     }
 
     private let book: BKEpubBook
@@ -324,7 +326,7 @@ final class BKPagedReaderController: BKViewController {
     /// search, a mark) doesn't animate.
     ///
     /// Slide moves one sheet: forward, the old page lifts off to the left, showing the new one under
-    /// it; back, the previous page comes back from the left over the current one.
+    /// it; back, the previous page comes in from the right over the current one.
     private func show(_ page: BKPageWebViewController, turningForward: Bool? = nil) {
         let old = shownPage.flatMap { $0 === page ? nil : $0 }
         old?.removeFromParent()
@@ -347,49 +349,64 @@ final class BKPagedReaderController: BKViewController {
             old?.view.removeFromSuperview()
             return
         }
-        let offscreen = view.bounds.offsetBy(dx: -view.bounds.width, dy: 0)
         let moving: NSView
         switch transition {
         case .slide where forward:
             view.addSubview(page.view, positioned: .below, relativeTo: old.view)
             moving = old.view
-        case .slide:
-            view.addSubview(page.view)
-            page.view.frame = offscreen
-            moving = page.view
         default:
             view.addSubview(page.view)
-            page.view.alphaValue = 0
             moving = page.view
         }
-        if transition == .slide, let layer = moving.layer {
+        guard let layer = moving.layer else {
+            old.view.removeFromSuperview()
+            return
+        }
+        // Explicit animations: the moving page was just added or uncovered, so an animator() change
+        // in the same pass has no start to animate from (and shows as a quick fade).
+        let animation: CABasicAnimation
+        if transition == .slide {
+            // Past the window edge by the shadow's reach, so nothing is left showing when it's removed.
+            let offscreen = view.bounds.width + Constants.turnShadowReach
+            animation = CABasicAnimation(keyPath: "transform.translation.x")
+            animation.fromValue = forward ? 0 : offscreen
+            animation.toValue = forward ? -offscreen : 0
             // A soft edge on the side over the stack, so it reads as a sheet lifting off.
             layer.masksToBounds = false
             layer.shadowColor = NSColor.black.cgColor
-            layer.shadowOffset = CGSize(width: 4, height: 0)
+            layer.shadowOffset = CGSize(width: forward ? 4 : -4, height: 0)
             layer.shadowRadius = 8
             layer.shadowOpacity = 0.25
             layer.shadowPath = CGPath(rect: CGRect(origin: .zero, size: view.bounds.size), transform: nil)
+        } else {
+            animation = CABasicAnimation(keyPath: "opacity")
+            animation.fromValue = 0
+            animation.toValue = 1
         }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.25
-            context.allowsImplicitAnimation = true
-            switch transition {
-            case .slide where forward: old.view.animator().frame = offscreen
-            case .slide: page.view.animator().frame = view.bounds
-            default: page.view.animator().alphaValue = 1
-            }
-        }, completionHandler: { [weak self, weak old, weak moving] in
+        animation.duration = 0.25
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // The old page holds its last frame until it's removed, so it doesn't jump back first.
+        animation.fillMode = .forwards
+        animation.isRemovedOnCompletion = false
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self, weak old, weak moving] in
             guard let self else { return }
-            // After a newer turn, leave the shadow: that turn may be moving this page, and `show` clears
-            // it whenever a page comes back on screen.
-            if turn == self.showCount { moving?.layer?.shadowOpacity = 0 }
-            // Unless a quick turn back has put the old page on screen again.
-            guard let old, old !== self.shownPage else { return }
-            old.view.removeFromSuperview()
-            old.view.frame = self.view.bounds
-        })
+            // After a newer turn, leave it: that turn may be moving this page, and `show` resets a page
+            // whenever it comes back on screen.
+            guard turn == self.showCount else {
+                if let old, old !== self.shownPage { old.view.removeFromSuperview() }
+                return
+            }
+            old?.view.removeFromSuperview()
+            moving?.layer?.removeAnimation(forKey: Self.turnAnimationKey)
+            moving?.layer?.shadowOpacity = 0
+        }
+        layer.add(animation, forKey: Self.turnAnimationKey)
+        CATransaction.commit()
     }
+
+    private static let turnAnimationKey = "bkPageTurn"
 
     override func viewDidLayout() {
         super.viewDidLayout()
