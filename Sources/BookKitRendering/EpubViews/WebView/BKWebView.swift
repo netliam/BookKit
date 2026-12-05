@@ -173,6 +173,17 @@ extension WKWebView {
     }
 }
 
+// MARK: - Navigation
+
+extension WKNavigationAction {
+    /// Whether a book page may load this: only local files and about: frames (blank, srcdoc).
+    /// Links are posted as `linkTapped`, so neither they nor a form or meta refresh navigate away.
+    var isAllowedInBook: Bool {
+        guard navigationType != .linkActivated, let scheme = request.url?.scheme?.lowercased() else { return false }
+        return scheme == "file" || scheme == "about"
+    }
+}
+
 // MARK: - Selection
 
 extension BKWebView {

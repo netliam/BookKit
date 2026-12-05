@@ -60,6 +60,30 @@ struct BKBookScriptTests {
         #expect(try await webView.evaluateJavaScript("typeof window.bkChapterURL") as? String == "string")
     }
 
+    private final class SchemeRecorder: NSObject, WKURLSchemeHandler {
+        var requests: [URL] = []
+        func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+            if let url = task.request.url { requests.append(url) }
+            task.didFailWithError(URLError(.cancelled))
+        }
+        func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    }
+
+    @Test func aMetaRefreshDoesntLeaveTheChapter() async throws {
+        let recorder = SchemeRecorder()
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(recorder, forURLScheme: "bk-test")
+        let remote = try await load(body: "<p>Text</p>",
+                                    head: "<meta http-equiv='refresh' content='0;url=https://example.com/'/>")
+        // A local stand-in for a remote site, so the check doesn't depend on the network.
+        let local = try await load(body: "<p>Text</p>",
+                                   head: "<meta http-equiv='refresh' content='0;url=bk-test://site/'/>", config: config)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        #expect(recorder.requests.isEmpty)
+        #expect(local.url?.isFileURL == true)
+        #expect(remote.url?.isFileURL == true)
+    }
+
     @Test func tappingAHighlightStillReachesTheApp() async throws {
         let recorder = MessageRecorder()
         let config = WKWebViewConfiguration()

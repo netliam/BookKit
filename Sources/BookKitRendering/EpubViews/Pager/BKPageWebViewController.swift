@@ -529,12 +529,7 @@ extension BKPageWebViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        // highlight:// is handled via postMessage (highlightTapped); cancel the fallback navigation.
-        guard let url = navigationAction.request.url, url.scheme != "highlight" else {
-            return .cancel
-        }
-        // Links are posted as `linkTapped`; a page must never navigate away from its chapter.
-        return navigationAction.navigationType == .linkActivated ? .cancel : .allow
+        navigationAction.isAllowedInBook ? .allow : .cancel
     }
 }
 

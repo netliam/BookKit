@@ -203,16 +203,7 @@ extension BKChapterWebView {
         func webView(_ webView: WKWebView,
                      decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = navigationAction.request.url else {
-                decisionHandler(.cancel); return
-            }
-            // highlight:// is handled via postMessage (highlightTapped); cancel the fallback navigation.
-            if url.scheme == "highlight" {
-                decisionHandler(.cancel)
-                return
-            }
-            // Links are posted as `linkTapped`; the chapter must never navigate away.
-            decisionHandler(navigationAction.navigationType == .linkActivated ? .cancel : .allow)
+            decisionHandler(navigationAction.isAllowedInBook ? .allow : .cancel)
         }
 
         @MainActor

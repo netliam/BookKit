@@ -334,6 +334,11 @@ final class BKPageLoader: NSObject, WKNavigationDelegate {
         }
     }
 
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        navigationAction.isAllowedInBook ? .allow : .cancel
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         finish(true)
     }
