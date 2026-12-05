@@ -1,0 +1,35 @@
+//
+//  BKEpubBookTests.swift
+//  BookKit
+//
+
+import Foundation
+import Testing
+import BookKitCore
+
+/// Resolving chapters and TOC links against the manifest.
+@Suite("BKEpubBook")
+struct BKEpubBookTests {
+
+    private func book(hrefs: [String], toc: [BKTocNode] = []) -> BKEpubBook {
+        let ids = hrefs.indices.map { "c\($0)" }
+        return BKEpubBook(packagePath: "OEBPS/content.opf",
+                          metadata: BKOPFMetadata(),
+                          manifest: zip(ids, hrefs).map { BKManifestItem(id: $0, href: $1, mediaType: "application/xhtml+xml") },
+                          spine: ids.map { BKSpineItem(idref: $0, linear: true) },
+                          toc: toc,
+                          resourcesRoot: URL(fileURLWithPath: "/books/b"))
+    }
+
+    @Test func tocLinksPreferExactFileOverSubstring() {
+        let book = book(hrefs: ["1.xhtml", "11.xhtml"],
+                        toc: [BKTocNode(label: "Eleven", href: "11.xhtml#top", children: []),
+                              BKTocNode(label: "One", href: "1.xhtml", children: [])])
+        #expect(book.spineIndex(forTOCHref: "11.xhtml#top") == 1)
+        #expect(book.spineIndex(forTOCHref: "../Text/11.xhtml") == 1)
+        #expect(book.spineIndex(forTOCHref: "1.xhtml") == 0)
+        #expect(book.tocNode(forSpineIdRef: "c1")?.label == "Eleven")
+        #expect(book.tocNode(forSpineIdRef: "c0")?.label == "One")
+    }
+
+}

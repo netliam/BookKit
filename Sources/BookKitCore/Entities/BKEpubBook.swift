@@ -144,36 +144,19 @@ extension BKEpubBook {
         return resourceURL(forHref: item.href)
     }
 
-    // Small helper to avoid using large tuples when correlating TOC and spine
-    private struct HrefLookup: Equatable {
-        let idref: String
-        let hrefLower: String
-        let lastLower: String
-    }
-
     // MARK: TOC ↔ Spine correlation
 
-    /// Finds the TOC node that corresponds to a given spine `idref`.
-    /// Strategy:
-    /// 1) Resolve the manifest item by `idref` to get its `href` (e.g., "Text/chapter10.xhtml").
-    /// 2) Search the TOC tree for the first node whose `href` (without fragment) either:
-    ///    - contains the manifest href (case-insensitive),
-    ///    - contains the last path component of the manifest href,
-    ///    - or contains the `idref` itself.
+    /// Finds the TOC node that corresponds to a given spine `idref`: the node whose `href` (without
+    /// fragment) best matches the manifest href (see `hrefMatchRank`), else one that contains the `idref`.
     public func tocNode(forSpineIdRef idref: String) -> BKTocNode? {
         guard let manifestItem = manifest.first(where: { $0.id == idref }) else { return nil }
-        let targetHref = manifestItem.href
-        let targetNoFrag = dropFragment(targetHref)
-        let targetLower = targetNoFrag.lowercased()
-        let targetLastLower = lastPathComponent(targetNoFrag).lowercased()
+        let targetLower = dropFragment(manifestItem.href).lowercased()
+        let nodes = flattened(toc).filter { !($0.href ?? "").isEmpty }
+        func nodeHref(_ node: BKTocNode) -> String { dropFragment(node.href ?? "").lowercased() }
 
-        return findInTOC(toc, matching: { node in
-            guard let nodeHref = node.href?.lowercased(), !nodeHref.isEmpty else { return false }
-            let nodeNoFrag = dropFragment(nodeHref)
-            return nodeNoFrag.contains(targetLower)
-                || nodeNoFrag.contains(targetLastLower)
-                || nodeNoFrag.contains(idref.lowercased())
-        })
+        let best = nodes.compactMap { node in hrefMatchRank(nodeHref(node), targetLower).map { (rank: $0, node: node) } }
+            .min { $0.rank < $1.rank }
+        return best?.node ?? nodes.first { nodeHref($0).contains(idref.lowercased()) }
     }
 
     /// Returns a human-friendly chapter title for a `spine idref`, if available from the TOC.
@@ -191,50 +174,19 @@ extension BKEpubBook {
     public func spineIndex(forTOCHref href: String?) -> Int? {
         guard let href, !href.isEmpty else { return nil }
 
-        // Normalize target
-        let targetNoFrag = dropFragment(href)
-        let targetLower = targetNoFrag.lowercased()
-        let targetLastLower = lastPathComponent(targetNoFrag).lowercased()
+        let targetLower = dropFragment(href).lowercased()
 
-        // Build a lookup of (idref, normalizedHref, lastComponentLower) without large tuples
-        let hrefByIdref: [HrefLookup] = spine.compactMap { item in
-            guard let mfst = manifest.first(where: { $0.id == item.idref }) else { return nil }
-            let hNoFrag = dropFragment(mfst.href)
-            return HrefLookup(
-                idref: item.idref,
-                hrefLower: hNoFrag.lowercased(),
-                lastLower: lastPathComponent(hNoFrag).lowercased()
-            )
+        let best = spine.indices.compactMap { index -> (rank: Int, index: Int)? in
+            guard let item = manifest.first(where: { $0.id == spine[index].idref }),
+                  let rank = hrefMatchRank(targetLower, dropFragment(item.href).lowercased()) else { return nil }
+            return (rank, index)
+        }.min { $0.rank < $1.rank }
+        if let best { return best.index }
+
+        // Fallback: `idref` occurrence within the target href
+        return spine.indices.first { index in
+            manifest.contains { $0.id == spine[index].idref } && targetLower.contains(spine[index].idref.lowercased())
         }
-
-        // 1. - Contains match between normalized full paths (both directions)
-        if let match = hrefByIdref.first(where: { pair in
-            targetLower.contains(pair.hrefLower) || pair.hrefLower.contains(targetLower)
-        }) {
-            return spine.firstIndex(
-                where: {
-                    $0.idref == match.idref
-                }
-            )
-        }
-
-        // 2.- Last path component match
-        if let match = hrefByIdref.first(where: { pair in
-            pair.lastLower == targetLastLower
-                || targetLastLower.contains(pair.lastLower)
-                || pair.lastLower.contains(targetLastLower)
-        }) {
-            return spine.firstIndex(where: { $0.idref == match.idref })
-        }
-
-        // 3.- Fallback: `idref` occurrence within the target href
-        if let match = hrefByIdref.first(where: { pair in
-            targetLower.contains(pair.idref.lowercased())
-        }) {
-            return spine.firstIndex(where: { $0.idref == match.idref })
-        }
-
-        return nil
     }
 
     // MARK: Metadata
@@ -245,14 +197,21 @@ extension BKEpubBook {
 
     // MARK: - Private helpers
 
-    /// Depth-first search over a TOC tree using a predicate.
-    private func findInTOC(_ nodes: [BKTocNode], matching predicate: (BKTocNode) -> Bool) -> BKTocNode? {
-        for node in nodes {
-            if predicate(node) { return node }
-            if let found = findInTOC(node.children, matching: predicate) {
-                return found
-            }
-        }
+    /// The TOC tree in depth-first order.
+    private func flattened(_ nodes: [BKTocNode]) -> [BKTocNode] {
+        nodes.flatMap { [$0] + flattened($0.children) }
+    }
+
+    /// How well two lowercased, fragment-free hrefs name the same file (lower is better), or nil:
+    /// 0 equal, 1 one is a path suffix of the other at a "/", 2 same last path component,
+    /// 3 one contains the other (so "11.xhtml" only matches "1.xhtml" when nothing better does).
+    private func hrefMatchRank(_ a: String, _ b: String) -> Int? {
+        guard !a.isEmpty, !b.isEmpty else { return nil }
+        if a == b { return 0 }
+        if a.hasSuffix("/" + b) || b.hasSuffix("/" + a) { return 1 }
+        let lastA = lastPathComponent(a), lastB = lastPathComponent(b)
+        if lastA == lastB { return 2 }
+        if a.contains(b) || b.contains(a) || lastA.contains(lastB) || lastB.contains(lastA) { return 3 }
         return nil
     }
 
