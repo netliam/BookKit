@@ -352,6 +352,9 @@
     "Switches between turning pages and scrolling": {
       "extractionState": "manual"
     },
+    "Table of Contents": {
+      "extractionState": "manual"
+    },
     "Text": {
       "extractionState": "manual"
     },

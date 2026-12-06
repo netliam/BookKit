@@ -147,6 +147,40 @@ struct BKContentsView: View {
             ?? entries.last { ($0.spineIndex ?? .max) < currentSpineIndex }?.id
     }
 
+    #if os(macOS)
+    /// Laid out like Books on the Mac: a heading, roomy rows without separators, sections indented under their
+    /// chapter, and the chapter being read on a rounded highlight, scrolled into view.
+    private var contentsList: some View {
+        VStack(spacing: 0) {
+            Text(L("Table of Contents"))
+                .font(.headline)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 10)
+            Divider()
+                .padding(.horizontal, 16)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        if entries.isEmpty {
+                            Text(L("This book has no table of contents."))
+                                .foregroundStyle(.secondary)
+                                .padding()
+                        }
+                        ForEach(entries) { entry in
+                            BKMacContentsRow(entry: entry,
+                                             page: pageNumber(entry),
+                                             isCurrent: entry.id == currentEntryId) { onSelectEntry(entry) }
+                                .id(entry.id)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                }
+                .onAppear { proxy.scrollTo(currentEntryId, anchor: .center) }
+            }
+        }
+    }
+    #else
     private var contentsList: some View {
         List {
             if entries.isEmpty {
@@ -184,4 +218,45 @@ struct BKContentsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
     }
+    #endif
 }
+
+#if os(macOS)
+/// One Contents row on the Mac; sections sit indented and lighter under their chapter.
+private struct BKMacContentsRow: View {
+    let entry: BKContentsEntry
+    let page: Int?
+    let isCurrent: Bool
+    let onSelect: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 16) {
+                Text(entry.label)
+                    .font(.title3.weight(entry.depth == 0 ? .semibold : .regular))
+                    .foregroundStyle(entry.spineIndex == nil ? .secondary : .primary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let page {
+                    Text("\(page)")
+                        .font(.title3.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.leading, 12 + CGFloat(entry.depth) * 24)
+            .padding(.trailing, 12)
+            .padding(.vertical, 10)
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary.opacity(isCurrent ? 0.1 : isHovered ? 0.05 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(entry.spineIndex == nil)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+#endif
