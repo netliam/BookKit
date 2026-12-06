@@ -6,6 +6,7 @@
 import Foundation
 import Testing
 import BookKitCore
+@testable import BookKitRendering
 
 /// Resolving chapters and TOC links against the manifest.
 @Suite("BKEpubBook")
@@ -30,6 +31,18 @@ struct BKEpubBookTests {
         #expect(book.spineIndex(forTOCHref: "1.xhtml") == 0)
         #expect(book.tocNode(forSpineIdRef: "c1")?.label == "Eleven")
         #expect(book.tocNode(forSpineIdRef: "c0")?.label == "One")
+    }
+
+    @Test func aLongContentsResolvesQuickly() {
+        let hrefs = (0..<400).map { "Text/ch\($0).xhtml" }
+        let toc = hrefs.flatMap { href in (0..<10).map { BKTocNode(label: href, href: "../\(href)#s\($0)", children: []) } }
+        let book = book(hrefs: hrefs, toc: toc)
+        let start = Date()
+        let entries = BKContentsEntry.entries(for: book)
+        #expect(Date().timeIntervalSince(start) < 2)
+        #expect(entries.count == 4000)
+        #expect(entries[2345].spineIndex == 234)
+        #expect(entries[2345].fragment == "s5")
     }
 
     @Test func percentEncodedManifestHrefsResolveToTheRealFile() throws {

@@ -22,13 +22,14 @@ public struct BKContentsEntry: Identifiable, Hashable, Sendable {
     /// Flattens the TOC tree in reading order.
     static func entries(for book: BKEpubBook) -> [BKContentsEntry] {
         var entries: [BKContentsEntry] = []
+        let spineIndex = book.spineIndexResolver()
         func visit(_ nodes: [BKTocNode], depth: Int) {
             for node in nodes {
                 let fragment = node.href?.split(separator: "#", maxSplits: 1).dropFirst().first.map(String.init)
                 entries.append(BKContentsEntry(id: entries.count,
                                                label: node.label,
                                                depth: depth,
-                                               spineIndex: book.spineIndex(forTOCHref: node.href),
+                                               spineIndex: spineIndex(node.href),
                                                fragment: fragment))
                 visit(node.children, depth: depth + 1)
             }

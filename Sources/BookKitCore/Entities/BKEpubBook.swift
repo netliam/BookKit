@@ -168,20 +168,34 @@ extension BKEpubBook {
 
     /// Resolves a TOC `href` (may include a fragment) to a `spine` index, if possible.
     public func spineIndex(forTOCHref href: String?) -> Int? {
-        guard let href, !href.isEmpty else { return nil }
+        spineIndexResolver()(href)
+    }
 
-        let targetLower = dropFragment(href).lowercased()
+    /// `spineIndex(forTOCHref:)` for many hrefs: prepares each spine item once and remembers each file's answer,
+    /// so a long table of contents resolves in one pass instead of TOC entries × spine × manifest.
+    public func spineIndexResolver() -> (String?) -> Int? {
+        let hrefs = Dictionary(manifest.map { ($0.id, $0.href) }, uniquingKeysWith: { first, _ in first })
+        let candidates = spine.indices.compactMap { index -> (index: Int, href: String, last: String, idref: String)? in
+            guard let itemHref = hrefs[spine[index].idref] else { return nil }
+            let href = dropFragment(itemHref).lowercased()
+            return (index, href, lastPathComponent(href), spine[index].idref.lowercased())
+        }
+        // Ranks 0–2 all need the same last path component, so only a file with none falls back to every item.
+        let byLast = Dictionary(grouping: candidates, by: \.last)
+        var known: [String: Int?] = [:]
+        return { href in
+            guard let href, !href.isEmpty else { return nil }
+            let targetLower = dropFragment(href).lowercased()
+            if let answer = known[targetLower] { return answer }
+            let targetLast = lastPathComponent(targetLower)
 
-        let best = spine.indices.compactMap { index -> (rank: Int, index: Int)? in
-            guard let item = manifest.first(where: { $0.id == spine[index].idref }),
-                  let rank = hrefMatchRank(targetLower, dropFragment(item.href).lowercased()) else { return nil }
-            return (rank, index)
-        }.min { $0.rank < $1.rank }
-        if let best { return best.index }
-
-        // Fallback: `idref` occurrence within the target href
-        return spine.indices.first { index in
-            manifest.contains { $0.id == spine[index].idref } && targetLower.contains(spine[index].idref.lowercased())
+            let best = (byLast[targetLast] ?? candidates).compactMap { item in
+                hrefMatchRank(targetLower, item.href, lastA: targetLast, lastB: item.last).map { (rank: $0, index: item.index) }
+            }.min { $0.rank < $1.rank }
+            // Fallback: `idref` occurrence within the target href
+            let answer = best?.index ?? candidates.first { targetLower.contains($0.idref) }?.index
+            known[targetLower] = answer
+            return answer
         }
     }
 
@@ -201,11 +215,11 @@ extension BKEpubBook {
     /// How well two lowercased, fragment-free hrefs name the same file (lower is better), or nil:
     /// 0 equal, 1 one is a path suffix of the other at a "/", 2 same last path component,
     /// 3 one contains the other (so "11.xhtml" only matches "1.xhtml" when nothing better does).
-    private func hrefMatchRank(_ a: String, _ b: String) -> Int? {
+    private func hrefMatchRank(_ a: String, _ b: String, lastA: String? = nil, lastB: String? = nil) -> Int? {
         guard !a.isEmpty, !b.isEmpty else { return nil }
         if a == b { return 0 }
         if a.hasSuffix("/" + b) || b.hasSuffix("/" + a) { return 1 }
-        let lastA = lastPathComponent(a), lastB = lastPathComponent(b)
+        let lastA = lastA ?? lastPathComponent(a), lastB = lastB ?? lastPathComponent(b)
         if lastA == lastB { return 2 }
         if a.contains(b) || b.contains(a) || lastA.contains(lastB) || lastB.contains(lastA) { return 3 }
         return nil
