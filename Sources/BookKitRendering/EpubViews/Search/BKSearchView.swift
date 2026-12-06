@@ -59,9 +59,7 @@ struct BKSearchView: View {
                     .padding()
             }
         }
-        .searchable(text: $viewModel.query,
-                    placement: .bkAlwaysShown,
-                    prompt: L("Search in book"))
+        .bkSearchField(text: $viewModel.query, prompt: L("Search in book"))
         .onChange(of: viewModel.query) { _ in
             viewModel.queryDidChange()
         }

@@ -237,9 +237,9 @@ struct BKPDFSearchView: View {
                     ProgressView()
                 }
             }
-            .searchable(text: Binding(get: { viewModel.searchQuery },
-                                      set: { if $0 != viewModel.searchQuery { viewModel.search($0) } }),
-                        placement: .bkAlwaysShown)
+            .bkSearchField(text: Binding(get: { viewModel.searchQuery },
+                                         set: { if $0 != viewModel.searchQuery { viewModel.search($0) } }),
+                           prompt: L("Search in book"))
             .navigationTitle(L("Search Book"))
             .bkInlineNavigationTitle()
             .toolbar {

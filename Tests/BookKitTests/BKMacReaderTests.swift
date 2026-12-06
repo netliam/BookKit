@@ -11,6 +11,7 @@
 import AppKit
 import Foundation
 import PDFKit
+import SwiftUI
 import Testing
 import WebKit
 import BookKitCore
@@ -54,6 +55,20 @@ struct BKMacReaderTests {
     }
 
     /// Handoff #24: Done closes the picture sheet (AppKit's sheet ignores SwiftUI's dismiss).
+    /// A popover's toolbar shows no search field, so the search panel must draw its own.
+    @Test func theSearchPanelHasAField() throws {
+        let model = BKSearchViewModel(engine: BKEpubSearchEngine(book: try makeBook())) { _, _ in }
+        let host = NSHostingView(rootView: NavigationStack { BKSearchViewBuilder().build(viewModel: model) }
+            .frame(width: 360, height: 520))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 520), styleMask: [], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func hasField(_ view: NSView) -> Bool {
+            (view as? NSTextField)?.isEditable == true || view.subviews.contains(where: hasField)
+        }
+        #expect(hasField(host))
+    }
+
     @Test func imageViewerCloses() async throws {
         let host = NSViewController()
         host.view = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))

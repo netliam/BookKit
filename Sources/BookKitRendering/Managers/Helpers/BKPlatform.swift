@@ -226,13 +226,32 @@ extension NSValue {
     }
 }
 
-extension SearchFieldPlacement {
-    /// Always shown: in the navigation bar on iOS, the toolbar on macOS.
-    static var bkAlwaysShown: SearchFieldPlacement {
+extension View {
+    /// An always-shown search field: in the navigation bar on iOS; above the content on macOS, where a sheet's or
+    /// popover's toolbar doesn't show one.
+    func bkSearchField(text: Binding<String>, prompt: String) -> some View {
         #if os(macOS)
-        .toolbar
+        modifier(BKMacSearchField(text: text, prompt: prompt))
         #else
-        .navigationBarDrawer(displayMode: .always)
+        searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
         #endif
     }
 }
+
+#if os(macOS)
+private struct BKMacSearchField: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            TextField(prompt, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .padding(10)
+                .onAppear { focused = true }
+        }
+    }
+}
+#endif
