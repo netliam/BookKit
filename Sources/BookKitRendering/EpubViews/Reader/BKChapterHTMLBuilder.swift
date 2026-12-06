@@ -32,6 +32,37 @@ enum BKChapterHTMLBuilder {
         #endif
     }
 
+    /// The reader settings the HTML depends on, read where the preferences live so the HTML can be
+    /// built on another thread.
+    struct Settings: Sendable {
+        let fontChoice: String
+        let textLayout: BKTextLayout
+        let fontFamily: BKFontFamily
+        let fontSize: BKFontSize
+
+        init(_ userPreferences: BKUserPreferencesProtocol) {
+            fontChoice = userPreferences.getFontChoice()
+            textLayout = userPreferences.getTextLayout()
+            fontFamily = userPreferences.getFontFamily()
+            fontSize = userPreferences.getFontSize()
+        }
+    }
+
+    /// `html`, built off the calling thread: a long chapter takes long enough to stall the reader,
+    /// and the background count builds every chapter of the book.
+    @MainActor static func htmlInBackground(pathtofile: String,
+                                 userPreferences: BKUserPreferencesProtocol,
+                                 appearance: BKReaderAppearance,
+                                 fixedLayout: Bool = false,
+                                 fonts: [BKReaderFont] = [],
+                                 fontSize: BKFontSize? = nil) async -> String {
+        let settings = Settings(userPreferences)
+        return await Task.detached(priority: .userInitiated) {
+            html(pathtofile: pathtofile, settings: settings, appearance: appearance,
+                 fixedLayout: fixedLayout, fonts: fonts, fontSize: fontSize)
+        }.value
+    }
+
     /// - Parameter fixedLayout: The chapter is a fixed-layout page: it keeps its own design (no
     ///   reader stylesheet, theme text color or font classes) and is scaled to fit the screen.
     static func html(pathtofile: String,
@@ -40,6 +71,16 @@ enum BKChapterHTMLBuilder {
                      fixedLayout: Bool = false,
                      fonts: [BKReaderFont] = [],
                      fontSize: BKFontSize? = nil) -> String {
+        html(pathtofile: pathtofile, settings: Settings(userPreferences), appearance: appearance,
+             fixedLayout: fixedLayout, fonts: fonts, fontSize: fontSize)
+    }
+
+    private static func html(pathtofile: String,
+                             settings: Settings,
+                             appearance: BKReaderAppearance,
+                             fixedLayout: Bool,
+                             fonts: [BKReaderFont],
+                             fontSize: BKFontSize?) -> String {
         let bundle = resourceBundle
         guard let style = bundle.url(forResource: "Style", withExtension: "css"),
               let utils = bundle.url(forResource: "EpubUtil", withExtension: "js"),
@@ -52,16 +93,16 @@ enum BKChapterHTMLBuilder {
         // Links resolve against the chapter file (see `linkAction` in EpubUtil.js); the page's base
         // URL is only its folder.
         let chapterURLLiteral = URL(fileURLWithPath: pathtofile).absoluteString.jsLiteral
-        let fontChoice = userPreferences.getFontChoice()
+        let fontChoice = settings.fontChoice
         // A host font: its rules are in the layout style; built-in fonts are classes on <html>.
         let hostFont = fonts.first { $0.storageKey == fontChoice }
         let headInject =
         """
-        <script nonce="\(nonce)">window.bkChapterURL = \(chapterURLLiteral); window.bkSpreadMode = "\(userPreferences.getTextLayout().spreadMode.rawValue)";</script>\n
+        <script nonce="\(nonce)">window.bkChapterURL = \(chapterURLLiteral); window.bkSpreadMode = "\(settings.textLayout.spreadMode.rawValue)";</script>\n
         \(styleTag(style))\n
         \(scriptTag(utils, nonce: nonce))\n
         \(themeStyle(for: appearance))\n
-        <style id="\(layoutStyleId)">\(userPreferences.getTextLayout().css)\n\(hostFont?.css ?? "")</style>\n
+        <style id="\(layoutStyleId)">\(settings.textLayout.css)\n\(hostFont?.css ?? "")</style>\n
         <meta name='viewport'
             content='width=device-width,
             height=device-height,
@@ -78,8 +119,8 @@ enum BKChapterHTMLBuilder {
 
         htmlContent = htmlContent.replacingOccurrences(of: "</head>", with: headInject)
 
-        let fontName = hostFont == nil ? userPreferences.getFontFamily().rawValue : ""
-        let fontSize = (fontSize ?? userPreferences.getFontSize()).rawValue
+        let fontName = hostFont == nil ? settings.fontFamily.rawValue : ""
+        let fontSize = (fontSize ?? settings.fontSize).rawValue
         let classAttr = "class=\"\(fontName) \(fontSize) theme-\(appearance.theme.rawValue) mediaOverlayStyle0\""
         if htmlContent.range(of: "<html class=") == nil {
             htmlContent = htmlContent.replacingOccurrences(of: "<html", with: "<html \(classAttr)")

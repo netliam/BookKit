@@ -438,12 +438,18 @@ final class BKPageWebViewController: BKViewController {
             return
         }
         recycled = nil
-        let html = BKChapterHTMLBuilder.html(pathtofile: chapterURL.path,
-                                             userPreferences: userPreferences,
-                                             appearance: appearance,
-                                             fixedLayout: readerContext.currentBook.isFixedLayout(spineIndex: spineIndex),
-                                             fonts: readerContext.configuration.fonts)
-        webView.loadHTMLString(html, baseURL: chapterURL.deletingLastPathComponent())
+        let fixedLayout = readerContext.currentBook.isFixedLayout(spineIndex: spineIndex)
+        Task { [weak self] in
+            guard let self else { return }
+            let html = await BKChapterHTMLBuilder.htmlInBackground(pathtofile: chapterURL.path,
+                                                                   userPreferences: userPreferences,
+                                                                   appearance: appearance,
+                                                                   fixedLayout: fixedLayout,
+                                                                   fonts: readerContext.configuration.fonts)
+            // The page may have handed its web view on meanwhile.
+            guard webView === self.webView else { return }
+            webView.loadHTMLString(html, baseURL: chapterURL.deletingLastPathComponent())
+        }
     }
 
     private func paginate() async {

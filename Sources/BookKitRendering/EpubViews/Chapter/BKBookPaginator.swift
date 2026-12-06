@@ -236,11 +236,11 @@ final class BKBookPaginator {
         let byChapter = Dictionary(grouping: places, by: \.spineIndex)
         for spineIndex in byChapter.keys.sorted() {
             guard !Task.isCancelled, let chapterURL = book.chapterURL(forSpineIndex: spineIndex) else { continue }
-            let html = BKChapterHTMLBuilder.html(pathtofile: chapterURL.path,
-                                                 userPreferences: userPreferences,
-                                                 appearance: appearance,
-                                                 fixedLayout: book.isFixedLayout(spineIndex: spineIndex),
-                                                 fonts: fonts)
+            let html = await BKChapterHTMLBuilder.htmlInBackground(pathtofile: chapterURL.path,
+                                                                   userPreferences: userPreferences,
+                                                                   appearance: appearance,
+                                                                   fixedLayout: book.isFixedLayout(spineIndex: spineIndex),
+                                                                   fonts: fonts)
             guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView) else { continue }
             await webView.waitForLayout(frameTimeout: Self.frameTimeout)
             if layout.isVertical {
@@ -373,12 +373,13 @@ final class BKBookPaginator {
         guard let chapterURL = book.chapterURL(forSpineIndex: spineIndex) else {
             return Measured(pages: 1, columns: 1, pictures: 0, located: [:], failed: false)
         }
-        let html = BKChapterHTMLBuilder.html(pathtofile: chapterURL.path,
-                                             userPreferences: userPreferences,
-                                             appearance: appearance,
-                                             fixedLayout: book.isFixedLayout(spineIndex: spineIndex),
-                                             fonts: fonts,
-                                             fontSize: fontSize)
+        let html = await BKChapterHTMLBuilder.htmlInBackground(pathtofile: chapterURL.path,
+                                                               userPreferences: userPreferences,
+                                                               appearance: appearance,
+                                                               fixedLayout: book.isFixedLayout(spineIndex: spineIndex),
+                                                               fonts: fonts,
+                                                               fontSize: fontSize)
+        guard !Task.isCancelled else { return nil }
         guard await loader.load(html, baseURL: chapterURL.deletingLastPathComponent(), in: webView) else {
             return Measured(pages: 1, columns: 1, pictures: 0, located: [:], failed: true)
         }

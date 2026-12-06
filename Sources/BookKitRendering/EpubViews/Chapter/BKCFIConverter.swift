@@ -86,7 +86,7 @@ public final class BKCFIConverter {
         webView.navigationDelegate = loader
         self.webView = webView
         // Same HTML as the reader, so coords mean the same nodes; layout doesn't matter here.
-        let html = BKChapterHTMLBuilder.html(pathtofile: chapterURL.path,
+        let html = await BKChapterHTMLBuilder.htmlInBackground(pathtofile: chapterURL.path,
                                              userPreferences: BKUserPreferencesMock(),
                                              appearance: BKReaderAppearance(theme: .original, isDark: false),
                                              fixedLayout: book.isFixedLayout(spineIndex: spineIndex))
