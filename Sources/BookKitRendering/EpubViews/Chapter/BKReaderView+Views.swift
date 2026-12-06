@@ -89,7 +89,12 @@ extension BKReaderView {
 
 extension BKReaderView {
     var sheetContentsView: some View { viewModel.contentsPanel(onDone: {}) }
-    var sheetSearchView: some View { viewModel.searchPanel(onDone: { viewModel.showSearch = false }) }
+    var sheetSearchView: some View {
+        viewModel.searchPanel(onDone: { viewModel.showSearch = false })
+            #if os(macOS)
+            .frame(width: 400)
+            #endif
+    }
 
     var sheetSettingsView: some View {
         viewModel.settingsPanel()

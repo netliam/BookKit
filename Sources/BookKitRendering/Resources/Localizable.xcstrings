@@ -85,6 +85,9 @@
     "Character Spacing": {
       "extractionState": "manual"
     },
+    "Clear": {
+      "extractionState": "manual"
+    },
     "Close": {
       "extractionState": "manual"
     },
@@ -152,6 +155,9 @@
       "extractionState": "manual"
     },
     "Image": {
+      "extractionState": "manual"
+    },
+    "In this book": {
       "extractionState": "manual"
     },
     "Increase text size": {
@@ -278,6 +284,9 @@
       "extractionState": "manual"
     },
     "Reader Menu": {
+      "extractionState": "manual"
+    },
+    "Recent Searches": {
       "extractionState": "manual"
     },
     "Relaxed": {

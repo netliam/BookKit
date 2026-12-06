@@ -17,6 +17,56 @@ struct BKSearchView: View {
     }
 
     var body: some View {
+        Group {
+            if viewModel.query.isEmpty {
+                recents
+            } else {
+                results
+            }
+        }
+        .bkSearchField(text: $viewModel.query, prompt: L("In this book"))
+        .onSubmit(of: .search) { viewModel.rememberQuery() }
+        .onSubmit { viewModel.rememberQuery() }
+        .onChange(of: viewModel.query) { _ in
+            viewModel.queryDidChange()
+        }
+        .navigationTitle(L("Search"))
+        .bkInlineNavigationTitle()
+    }
+
+    /// Before typing: the last few searches, to run again.
+    private var recents: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !viewModel.recentSearches.isEmpty {
+                HStack {
+                    Text(L("Recent Searches"))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L("Clear")) { viewModel.clearRecentSearches() }
+                        .buttonStyle(.plain)
+                }
+                ForEach(viewModel.recentSearches, id: \.self) { query in
+                    Button {
+                        viewModel.search(for: query)
+                    } label: {
+                        Label(query, systemImage: "magnifyingglass")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .font(.title3)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        #if os(iOS)
+        .padding(.top, 12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        #endif
+    }
+
+    private var results: some View {
         List {
             ForEach(viewModel.sections) { section in
                 Section(section.title) {
@@ -59,12 +109,9 @@ struct BKSearchView: View {
                     .padding()
             }
         }
-        .bkSearchField(text: $viewModel.query, prompt: L("Search in book"))
-        .onChange(of: viewModel.query) { _ in
-            viewModel.queryDidChange()
-        }
-        .navigationTitle(L("Search"))
-        .bkInlineNavigationTitle()
+        #if os(macOS)
+        .frame(minHeight: 420)  // A popover grows to fit the results, from just the field and recents.
+        #endif
     }
 
     /// Context with the match emphasised.

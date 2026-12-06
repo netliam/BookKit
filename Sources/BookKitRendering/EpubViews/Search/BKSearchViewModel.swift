@@ -32,6 +32,8 @@ final class BKSearchViewModel: ObservableObject {
     @Published private(set) var searchedQuery: String = ""
     /// Bumped when exact pages arrive for the results, so their page numbers are redrawn.
     @Published private(set) var pagesRevision = 0
+    /// Queries whose results were opened or submitted, newest first; shared by every book.
+    @Published private(set) var recentSearches: [String]
     /// Called with every new set of results, so their exact pages can be found.
     var onResults: (([BKSearchResult], String) -> Void)?
 
@@ -42,13 +44,42 @@ final class BKSearchViewModel: ObservableObject {
     let pageNumber: (BKSearchResult) -> Int?
     private let onSelect: (BKSearchResult, String) -> Void
     private var searchTask: Task<Void, Never>?
+    private let defaults: UserDefaults
+    static let recentSearchesKey = "BKRecentSearches"
+    static let recentSearchLimit = 5
 
     init(engine: BKEpubSearchEngine,
          pageNumber: @escaping (BKSearchResult) -> Int? = { _ in nil },
+         defaults: UserDefaults = .standard,
          onSelect: @escaping (BKSearchResult, String) -> Void) {
         self.engine = engine
         self.pageNumber = pageNumber
+        self.defaults = defaults
+        self.recentSearches = defaults.stringArray(forKey: Self.recentSearchesKey) ?? []
         self.onSelect = onSelect
+    }
+
+    /// Puts the current query first in Recent Searches.
+    func rememberQuery() {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        let others = recentSearches.filter { $0.caseInsensitiveCompare(query) != .orderedSame }
+        saveRecentSearches(Array(([query] + others).prefix(Self.recentSearchLimit)))
+    }
+
+    func clearRecentSearches() {
+        saveRecentSearches([])
+    }
+
+    /// Searches again for a recent query.
+    func search(for recent: String) {
+        query = recent
+        queryDidChange()
+    }
+
+    private func saveRecentSearches(_ searches: [String]) {
+        recentSearches = searches
+        defaults.set(searches, forKey: Self.recentSearchesKey)
     }
 
     var hasReachedLimit: Bool {
@@ -84,6 +115,7 @@ final class BKSearchViewModel: ObservableObject {
     }
 
     func select(_ result: BKSearchResult) {
+        rememberQuery()
         onSelect(result, searchedQuery)
     }
 

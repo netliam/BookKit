@@ -214,13 +214,21 @@ extension BKReaderViewModel {
 
     /// Search, starting with `query` if given; `onDone` runs after a result is opened or Close.
     func searchPanel(query: String = "", onDone: @escaping () -> Void) -> some View {
-        NavigationStack {
+        Group {
+            #if os(macOS)
+            // Just the field and results, as Mac search popovers are; Escape closes.
             BKSearchViewBuilder().build(viewModel: searchViewModel)
-                .toolbar {
-                    ToolbarItem(placement: .bkTrailing) {
-                        Button(L("Close"), action: onDone)
+                .onExitCommand(perform: onDone)
+            #else
+            NavigationStack {
+                BKSearchViewBuilder().build(viewModel: searchViewModel)
+                    .toolbar {
+                        ToolbarItem(placement: .bkTrailing) {
+                            Button(L("Close"), action: onDone)
+                        }
                     }
-                }
+            }
+            #endif
         }
         .onAppear { [weak self] in
             guard let self else { return }

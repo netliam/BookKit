@@ -239,6 +239,7 @@ extension View {
 }
 
 #if os(macOS)
+/// A capsule field with a magnifying glass, like the Mac's own search popovers.
 private struct BKMacSearchField: ViewModifier {
     @Binding var text: String
     let prompt: String
@@ -246,11 +247,33 @@ private struct BKMacSearchField: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) {
-            TextField(prompt, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .focused($focused)
-                .padding(10)
-                .onAppear { focused = true }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField(prompt, text: $text)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                if !text.isEmpty {
+                    Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(L("Clear"))
+                }
+            }
+            .font(.title3)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background { capsule }
+            .padding(12)
+            .onAppear { focused = true }
+        }
+    }
+
+    @ViewBuilder private var capsule: some View {
+        if #available(macOS 26, *) {
+            Capsule().fill(.clear).glassEffect(.regular, in: Capsule())
+        } else {
+            Capsule().fill(.quaternary)
         }
     }
 }
