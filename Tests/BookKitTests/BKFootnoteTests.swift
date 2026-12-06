@@ -304,6 +304,16 @@ struct BKFixedLayoutParsingTests {
     }
 }
 
+/// XHTML loaded as HTML: a self-closed `<a/>` would stay open and turn the text after it into a link.
+@Suite("Self-closing tags")
+struct BKSelfClosingTagTests {
+    @Test func nonVoidTagsGetAnEndTagAndVoidOnesAreLeft() {
+        let html = ##"<p>One <a id="p10" href="#n"/>two <span class='x' />three<br/><img src="a.png" alt="A" /></p><svg><path d="M0 0"/></svg><A NAME=x/>"##
+        #expect(BKChapterHTMLBuilder.withSelfClosingTagsClosed(html) ==
+                ##"<p>One <a id="p10" href="#n"></a>two <span class='x'></span>three<br/><img src="a.png" alt="A" /></p><svg><path d="M0 0"></path></svg><A NAME=x></A>"##)
+    }
+}
+
 /// A book's own scripts must not run in the reader (they'd reach its message handlers).
 @Suite("Book scripts")
 struct BKBookScriptTests {

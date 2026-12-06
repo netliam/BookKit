@@ -88,7 +88,7 @@ enum BKChapterHTMLBuilder {
             return ""
         }
         let nonce = UUID().uuidString
-        htmlContent = withScriptPolicy(withoutBookScripts(htmlContent), nonce: nonce)
+        htmlContent = withScriptPolicy(withoutBookScripts(withSelfClosingTagsClosed(htmlContent)), nonce: nonce)
 
         // Links resolve against the chapter file (see `linkAction` in EpubUtil.js); the page's base
         // URL is only its folder.
@@ -126,6 +126,16 @@ enum BKChapterHTMLBuilder {
             htmlContent = htmlContent.replacingOccurrences(of: "<html", with: "<html \(classAttr)")
         }
         return htmlContent
+    }
+
+    /// Chapters are XHTML but load as HTML, where `<a id="p12"/>` doesn't close: the HTML parser keeps the link open
+    /// and reopens it in every paragraph after, so the text reads as a link up to the next `<a>`. Spelling the end
+    /// tag out keeps the XHTML meaning. Void elements (`<br/>`, `<img/>`…) have no end tag, so they're left as they are.
+    static func withSelfClosingTagsClosed(_ html: String) -> String {
+        html.replacingOccurrences(
+            of: #"<(?!(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b)([a-zA-Z][\w:.-]*)(\s[^<>]*?)?\s*/>"#,
+            with: "<$1$2></$1>",
+            options: [.regularExpression, .caseInsensitive])
     }
 
     /// The chapter without its own scripts and inline event handlers: they'd run with the reader's
