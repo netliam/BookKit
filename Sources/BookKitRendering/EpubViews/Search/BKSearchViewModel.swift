@@ -103,7 +103,12 @@ final class BKSearchViewModel: ObservableObject {
             // Debounce typing; cancelling this task also stops the engine between chapters.
             try? await Task.sleep(nanoseconds: Constants.debounce)
             guard !Task.isCancelled else { return }
-            let results = await engine.search(trimmed)
+            let results = await engine.search(trimmed) { [weak self] partial in
+                await MainActor.run {
+                    guard !Task.isCancelled, let self else { return }
+                    self.apply(partial, for: trimmed, isFinal: false)
+                }
+            }
             guard !Task.isCancelled, let self else { return }
             self.apply(results, for: trimmed)
             self.isSearching = false
@@ -119,7 +124,8 @@ final class BKSearchViewModel: ObservableObject {
         onSelect(result, searchedQuery)
     }
 
-    private func apply(_ results: [BKSearchResult], for query: String) {
+    /// `isFinal` false for the matches so far, which skip the page lookups until the search ends.
+    private func apply(_ results: [BKSearchResult], for query: String, isFinal: Bool = true) {
         searchedQuery = query
         resultCount = results.count
         // Results arrive in reading order, so each chapter's matches are contiguous.
@@ -136,7 +142,7 @@ final class BKSearchViewModel: ObservableObject {
             sections.append(Self.section(for: current))
         }
         self.sections = sections
-        onResults?(results, query)
+        if isFinal { onResults?(results, query) }
     }
 
     private static func section(for results: [BKSearchResult]) -> BKSearchSection {

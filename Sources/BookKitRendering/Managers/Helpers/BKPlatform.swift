@@ -229,9 +229,10 @@ extension NSValue {
 extension View {
     /// An always-shown search field: in the navigation bar on iOS; above the content on macOS, where a sheet's or
     /// popover's toolbar doesn't show one.
-    func bkSearchField(text: Binding<String>, prompt: String) -> some View {
+    /// `isBusy` shows a spinner in the Mac field; iOS has no room for one there.
+    func bkSearchField(text: Binding<String>, prompt: String, isBusy: Bool = false) -> some View {
         #if os(macOS)
-        modifier(BKMacSearchField(text: text, prompt: prompt))
+        modifier(BKMacSearchField(text: text, prompt: prompt, isBusy: isBusy))
         #else
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
         #endif
@@ -243,30 +244,42 @@ extension View {
 private struct BKMacSearchField: ViewModifier {
     @Binding var text: String
     let prompt: String
+    let isBusy: Bool
     @FocusState private var focused: Bool
+    @State private var probe = BKReattachProbe.State()
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField(prompt, text: $text)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                if !text.isEmpty {
-                    Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain)
+        content
+            .background(BKReattachProbe(state: probe) { window in
+                // Only when the move left nothing focused, so a click elsewhere in the panel isn't undone.
+                guard window.firstResponder === window else { return }
+                focused = true
+                DispatchQueue.main.async { (window.firstResponder as? NSTextView)?.moveToEndOfDocument(nil) }
+            })
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel(L("Clear"))
+                    TextField(prompt, text: $text)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                    if isBusy {
+                        ProgressView().controlSize(.small)
+                    }
+                    if !text.isEmpty {
+                        Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(L("Clear"))
+                    }
                 }
+                .font(.title3)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background { capsule }
+                .padding(12)
+                .onAppear { focused = true }
             }
-            .font(.title3)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background { capsule }
-            .padding(12)
-            .onAppear { focused = true }
-        }
     }
 
     @ViewBuilder private var capsule: some View {
@@ -275,6 +288,36 @@ private struct BKMacSearchField: ViewModifier {
         } else {
             Capsule().fill(.quaternary)
         }
+    }
+}
+
+/// Calls `onReattach` when the view comes back into a window after leaving one. SwiftUI does that to a toolbar
+/// popover's content when the toolbar redraws (Bow's does as the first results arrive), and focus is lost on the way.
+private struct BKReattachProbe: NSViewRepresentable {
+    final class State { var wasAttached = false }
+    let state: State
+    let onReattach: (NSWindow) -> Void
+
+    final class Probe: NSView {
+        var state: State?
+        var onReattach: ((NSWindow) -> Void)?
+        override func viewDidMoveToWindow() {
+            guard let window, let state else { return }
+            defer { state.wasAttached = true }
+            guard state.wasAttached else { return }
+            DispatchQueue.main.async { [weak window] in window.map { self.onReattach?($0) } }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.state = state
+        probe.onReattach = onReattach
+        return probe
+    }
+
+    func updateNSView(_ probe: Probe, context: Context) {
+        probe.onReattach = onReattach
     }
 }
 #endif

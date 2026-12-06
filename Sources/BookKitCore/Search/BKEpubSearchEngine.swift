@@ -52,6 +52,8 @@ public actor BKEpubSearchEngine {
 
     private let book: BKEpubBook
     private var chapterTexts: [Int: String] = [:]
+    private var chapterTitles: [Int: String] = [:]
+    private lazy var tocNode = book.tocNodeResolver()
     private let contextLength: Int
 
     /// - Parameter contextLength: Characters of context to keep on each side of a match.
@@ -61,7 +63,9 @@ public actor BKEpubSearchEngine {
     }
 
     /// Returns matches in reading order. Stops early when the task is cancelled (e.g. the query changed).
-    public func search(_ query: String, limit: Int = defaultResultLimit) async -> [BKSearchResult] {
+    /// `progress` gets the matches so far after each chapter that adds some, so a long book shows results as it goes.
+    public func search(_ query: String, limit: Int = defaultResultLimit,
+                       progress: (@Sendable ([BKSearchResult]) async -> Void)? = nil) async -> [BKSearchResult] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, limit > 0 else { return [] }
 
@@ -69,7 +73,6 @@ public actor BKEpubSearchEngine {
         for spineIndex in book.spine.indices {
             if Task.isCancelled { return results }
             let text = chapterText(at: spineIndex)
-            let title = book.chapterTitle(forSpineIndex: spineIndex) ?? ""
 
             var searchRange = text.startIndex..<text.endIndex
             var occurrence = 0
@@ -79,13 +82,22 @@ public actor BKEpubSearchEngine {
                                           range: range,
                                           spineIndex: spineIndex,
                                           occurrence: occurrence,
-                                          chapterTitle: title))
+                                          chapterTitle: chapterTitle(at: spineIndex)))
                 if results.count >= limit { return results }
                 occurrence += 1
                 searchRange = range.upperBound..<text.endIndex
             }
+            if occurrence > 0 { await progress?(results) }
         }
         return results
+    }
+
+    /// Only for chapters with matches, and once each.
+    private func chapterTitle(at spineIndex: Int) -> String {
+        if let cached = chapterTitles[spineIndex] { return cached }
+        let title = tocNode(book.spine[spineIndex].idref)?.label ?? ""
+        chapterTitles[spineIndex] = title
+        return title
     }
 
     private func chapterText(at spineIndex: Int) -> String {

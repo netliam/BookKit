@@ -24,9 +24,11 @@ struct BKSearchView: View {
                 results
             }
         }
-        .bkSearchField(text: $viewModel.query, prompt: L("In this book"))
+        .bkSearchField(text: $viewModel.query, prompt: L("In this book"), isBusy: viewModel.isSearching)
         .onSubmit(of: .search) { viewModel.rememberQuery() }
         .onSubmit { viewModel.rememberQuery() }
+        // Closing the panel on a search that found something keeps it, as Return or opening a result does.
+        .onDisappear { if viewModel.resultCount > 0 { viewModel.rememberQuery() } }
         .onChange(of: viewModel.query) { _ in
             viewModel.queryDidChange()
         }
@@ -93,6 +95,11 @@ struct BKSearchView: View {
                     }
                 }
             }
+            #if os(iOS)
+            if viewModel.isSearching && !viewModel.sections.isEmpty {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+            #endif
             if viewModel.hasReachedLimit {
                 Text(String(format: L("Showing the first %lld results. Refine your search to see more."), viewModel.resultLimit))
                     .font(.caption)

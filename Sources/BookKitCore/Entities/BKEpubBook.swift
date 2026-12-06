@@ -145,14 +145,28 @@ extension BKEpubBook {
     /// Finds the TOC node that corresponds to a given spine `idref`: the node whose `href` (without
     /// fragment) best matches the manifest href (see `hrefMatchRank`), else one that contains the `idref`.
     public func tocNode(forSpineIdRef idref: String) -> BKTocNode? {
-        guard let manifestItem = manifest.first(where: { $0.id == idref }) else { return nil }
-        let targetLower = dropFragment(manifestItem.href).lowercased()
-        let nodes = flattened(toc).filter { !($0.href ?? "").isEmpty }
-        func nodeHref(_ node: BKTocNode) -> String { dropFragment(node.href ?? "").lowercased() }
+        tocNodeResolver()(idref)
+    }
 
-        let best = nodes.compactMap { node in hrefMatchRank(nodeHref(node), targetLower).map { (rank: $0, node: node) } }
-            .min { $0.rank < $1.rank }
-        return best?.node ?? nodes.first { nodeHref($0).contains(idref.lowercased()) }
+    /// `tocNode(forSpineIdRef:)` for many chapters: prepares the table of contents once.
+    public func tocNodeResolver() -> (String) -> BKTocNode? {
+        let hrefs = Dictionary(manifest.map { ($0.id, $0.href) }, uniquingKeysWith: { first, _ in first })
+        let nodes = flattened(toc).compactMap { node -> (node: BKTocNode, href: String, last: String)? in
+            guard let href = node.href, !href.isEmpty else { return nil }
+            let lower = dropFragment(href).lowercased()
+            return (node, lower, lastPathComponent(lower))
+        }
+        // Ranks 0–2 all need the same last path component, so only a file with none falls back to every node.
+        let byLast = Dictionary(grouping: nodes, by: \.last)
+        return { idref in
+            guard let href = hrefs[idref] else { return nil }
+            let targetLower = dropFragment(href).lowercased()
+            let targetLast = lastPathComponent(targetLower)
+            let best = (byLast[targetLast] ?? nodes).compactMap { item in
+                hrefMatchRank(item.href, targetLower, lastA: item.last, lastB: targetLast).map { (rank: $0, node: item.node) }
+            }.min { $0.rank < $1.rank }
+            return best?.node ?? nodes.first { $0.href.contains(idref.lowercased()) }?.node
+        }
     }
 
     /// Returns a human-friendly chapter title for a `spine idref`, if available from the TOC.
@@ -235,6 +249,10 @@ extension BKEpubBook {
 
     /// Returns the last path component of an `href`-like string.
     private func lastPathComponent(_ href: String) -> String {
+        // URL parsing only matters for escapes and queries, and is slow enough to matter over a long contents.
+        if !href.contains("%"), !href.contains("?") {
+            return href.split(separator: "/").last.map(String.init) ?? href
+        }
         if let comp = URL(string: href)?.lastPathComponent, !comp.isEmpty {
             return comp
         }

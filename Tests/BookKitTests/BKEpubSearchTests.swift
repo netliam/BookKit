@@ -78,6 +78,15 @@ struct BKEpubSearchEngineTests {
         #expect(results.first?.chapterTitle == "Chapter 1")
     }
 
+    @Test func progressReportsTheMatchesSoFarAfterEachChapterWithAny() async throws {
+        let book = try makeBook(chapters: ["<p>whale</p>", "<p>none</p>", "<p>whale whale</p>"])
+        final class Counts: @unchecked Sendable { var values: [Int] = [] }
+        let counts = Counts()
+        let results = await BKEpubSearchEngine(book: book).search("whale") { counts.values.append($0.count) }
+        #expect(counts.values == [1, 3])
+        #expect(results.count == 3)
+    }
+
     @Test func matchesAcrossInlineTagsAndIgnoresTheHead() async throws {
         let book = try makeBook(chapters: ["<p>Moby <b>Di</b>ck</p>"])
         let engine = BKEpubSearchEngine(book: book)
