@@ -72,7 +72,7 @@ extension BKPDFReaderViewModel: BKReaderControllerSource {
 
     func showBuiltIn(_ panel: BKReaderPanel) {
         switch panel {
-        case .contents: showContents = true
+        case .contents, .bookmarks, .highlights: showContents = true
         case .share: showShare = true
         case .search(let query):
             if !query.isEmpty { search(query) }
@@ -118,7 +118,9 @@ extension BKPDFReaderViewModel {
 
     func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView? {
         switch panel {
-        case .contents: return AnyView(contentsPanel(onDone: onDone))
+        case .contents: return AnyView(contentsPanel(only: .contents, onDone: onDone))
+        case .bookmarks: return AnyView(contentsPanel(only: .bookmarks, onDone: onDone))
+        case .highlights: return AnyView(contentsPanel(only: .highlights, onDone: onDone))
         case .search(let query):
             return AnyView(BKPDFSearchView(viewModel: self, onDone: onDone)
                 .onAppear { [weak self] in
@@ -129,8 +131,9 @@ extension BKPDFReaderViewModel {
     }
 
     /// The outline, bookmarks and highlights; `onDone` runs after one is opened.
-    func contentsPanel(onDone: @escaping () -> Void) -> some View {
-        BKContentsView(entries: contentsEntries,
+    func contentsPanel(only: BKContentsView.Tab? = nil, onDone: @escaping () -> Void) -> some View {
+        BKContentsView(only: only,
+                       entries: contentsEntries,
                        currentSpineIndex: pageIndex,
                        pageNumber: { entry in entry.spineIndex.map { $0 + 1 } },
                        markPageNumber: { $0.spineIndex + 1 },

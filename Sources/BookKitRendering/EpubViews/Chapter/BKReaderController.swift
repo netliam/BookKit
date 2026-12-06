@@ -51,8 +51,12 @@ public enum BKReaderMenuItem: Sendable {
 
 /// A panel or popover the reader opens. Handle it in `presentPanel` to show your own instead.
 public enum BKReaderPanel: Equatable {
-    /// Contents, bookmarks and highlights.
+    /// The table of contents. (The reader's own Contents sheet also has bookmarks and highlights.)
     case contents
+    /// The bookmarks list.
+    case bookmarks
+    /// Highlights and notes.
+    case highlights
     /// Search, with the text to search for (empty from the menu).
     case search(String)
     /// Themes & Settings (EPUB).

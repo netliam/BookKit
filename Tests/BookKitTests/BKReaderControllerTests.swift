@@ -264,6 +264,8 @@ struct BKReaderControllerTests {
         let (reader, controller, _) = try epubReader()
         defer { withExtendedLifetime(reader) {} }
         #expect(controller.panelView(.contents, onDone: {}) != nil)
+        #expect(controller.panelView(.bookmarks, onDone: {}) != nil)
+        #expect(controller.panelView(.highlights, onDone: {}) != nil)
         #expect(controller.panelView(.settings, onDone: {}) != nil)
         #expect(controller.panelView(.search("whale"), onDone: {}) != nil)
         #expect(controller.panelView(.pages, onDone: {}) == nil)

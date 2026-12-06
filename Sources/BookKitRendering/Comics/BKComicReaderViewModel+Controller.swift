@@ -70,7 +70,7 @@ extension BKComicReaderViewModel: BKReaderControllerSource {
         switch panel {
         case .pages: showPages = true
         case .share: showShare = true
-        case .contents, .search, .settings, .note, .highlightMenu, .footnote, .image: break
+        case .contents, .bookmarks, .highlights, .search, .settings, .note, .highlightMenu, .footnote, .image: break
         }
     }
 

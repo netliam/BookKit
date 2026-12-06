@@ -48,6 +48,8 @@ struct BKContentsView: View {
         case highlights
     }
 
+    /// Just this list, without the picker: a host's own Contents, Bookmarks or Highlights button.
+    var only: Tab? = nil
     let entries: [BKContentsEntry]
     let currentSpineIndex: Int
     /// Whole-book page of an entry, once the book has been counted.
@@ -66,47 +68,76 @@ struct BKContentsView: View {
     @State private var tab: Tab = .contents
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker(L("Show"), selection: $tab) {
-                    Text(L("Contents")).tag(Tab.contents)
-                    Text(L("Bookmarks")).tag(Tab.bookmarks)
-                    Text(L("Highlights")).tag(Tab.highlights)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-
-                switch tab {
-                case .contents:
-                    contentsList
-                case .bookmarks:
-                    BKMarksViewBuilder().build(types: [.bookMark],
-                                               highlightsProvider: highlightsProvider,
-                                               pageNumber: markPageNumber,
-                                               onSelect: onSelectMark)
-                case .highlights:
-                    BKMarksViewBuilder().build(types: [.highlight, .note],
-                                               highlightsProvider: highlightsProvider,
-                                               pageNumber: markPageNumber,
-                                               exportHeading: bookByline,
-                                               highlightMenu: highlightMenu,
-                                               onSelect: onSelectMark)
-                }
+        if let only {
+            #if os(macOS)
+            // A popover of its own on the Mac: just the list, with no title bar.
+            list(only)
+            #else
+            NavigationStack {
+                list(only)
+                    .modifier(BKClearNavigationBackground())
+                    .navigationTitle(title(only))
+                    .bkInlineNavigationTitle()
+                    .toolbar { closeButton }
             }
-            .modifier(BKClearNavigationBackground())
-            .navigationTitle(L("Contents"))
-            .bkInlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .bkLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+            #endif
+        } else {
+            NavigationStack {
+                VStack(spacing: 0) {
+                    Picker(L("Show"), selection: $tab) {
+                        Text(title(.contents)).tag(Tab.contents)
+                        Text(title(.bookmarks)).tag(Tab.bookmarks)
+                        Text(title(.highlights)).tag(Tab.highlights)
                     }
-                    .accessibilityLabel(L("Close"))
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+
+                    list(tab)
                 }
+                .modifier(BKClearNavigationBackground())
+                .navigationTitle(L("Contents"))
+                .bkInlineNavigationTitle()
+                .toolbar { closeButton }
             }
+        }
+    }
+
+    private func title(_ tab: Tab) -> String {
+        switch tab {
+        case .contents: L("Contents")
+        case .bookmarks: L("Bookmarks")
+        case .highlights: L("Highlights")
+        }
+    }
+
+    @ToolbarContentBuilder private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .bkLeading) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .accessibilityLabel(L("Close"))
+        }
+    }
+
+    @ViewBuilder private func list(_ tab: Tab) -> some View {
+        switch tab {
+        case .contents:
+            contentsList
+        case .bookmarks:
+            BKMarksViewBuilder().build(types: [.bookMark],
+                                       highlightsProvider: highlightsProvider,
+                                       pageNumber: markPageNumber,
+                                       onSelect: onSelectMark)
+        case .highlights:
+            BKMarksViewBuilder().build(types: [.highlight, .note],
+                                       highlightsProvider: highlightsProvider,
+                                       pageNumber: markPageNumber,
+                                       exportHeading: bookByline,
+                                       highlightMenu: highlightMenu,
+                                       onSelect: onSelectMark)
         }
     }
 

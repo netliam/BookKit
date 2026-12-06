@@ -109,7 +109,7 @@ extension BKReaderViewModel: BKReaderControllerSource {
 
     func showBuiltIn(_ panel: BKReaderPanel) {
         switch panel {
-        case .contents: showContents = true
+        case .contents, .bookmarks, .highlights: showContents = true
         case .settings: showSettings = true
         case .share: Task { await share() }
         case .search(let query):
@@ -187,7 +187,9 @@ extension BKReaderViewModel {
 
     func makePanel(_ panel: BKReaderPanel, onDone: @escaping () -> Void) -> AnyView? {
         switch panel {
-        case .contents: AnyView(contentsPanel(onDone: onDone))
+        case .contents: AnyView(contentsPanel(only: .contents, onDone: onDone))
+        case .bookmarks: AnyView(contentsPanel(only: .bookmarks, onDone: onDone))
+        case .highlights: AnyView(contentsPanel(only: .highlights, onDone: onDone))
         case .search(let query): AnyView(searchPanel(query: query, onDone: onDone))
         case .settings: AnyView(settingsPanel())
         case .note(let highlight):
@@ -197,9 +199,10 @@ extension BKReaderViewModel {
         }
     }
 
-    /// Contents, bookmarks and highlights; `onDone` runs after one is opened.
-    func contentsPanel(onDone: @escaping () -> Void) -> BKContentsView {
+    /// Contents, bookmarks and highlights, or just `only`; `onDone` runs after one is opened.
+    func contentsPanel(only: BKContentsView.Tab? = nil, onDone: @escaping () -> Void) -> BKContentsView {
         BKContentsView(
+            only: only,
             entries: contentsEntries,
             currentSpineIndex: currentSelection,
             pageNumber: { [weak self] in self?.bookPage(for: $0) },
