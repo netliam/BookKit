@@ -65,6 +65,24 @@ struct BKBookPaginatorTests {
         #expect(Set(one.pageCounts.values).count > 1, "chapters of different lengths")
     }
 
+    /// Chapters counted close together reach the app as one change (each redraws its reader), and
+    /// the last change has the whole count.
+    @Test func changesAreBatched() async throws {
+        let book = try makeBook()
+        let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
+        var changes = 0
+        var countedAtLastChange = 0
+        paginator.onChange = {
+            changes += 1
+            countedAtLastChange = paginator.pageCounts.count
+        }
+        paginator.paginate(layout: Self.layout, appearance: Self.appearance)
+        try await waitUntil { paginator.isComplete }
+        try await Task.sleep(nanoseconds: UInt64(paginator.changeInterval * 2 * 1_000_000_000))
+        #expect(changes < book.spine.count, "\(changes) changes for \(book.spine.count) chapters")
+        #expect(countedAtLastChange == book.spine.count)
+    }
+
     /// Only pictures that take a page count; they don't scale when the text size changes.
     @Test func countsFullPagePictures() async throws {
         let paginator = try await count(try makeBook(), workers: 1)

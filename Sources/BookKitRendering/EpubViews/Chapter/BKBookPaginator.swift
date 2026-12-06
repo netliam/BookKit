@@ -117,6 +117,10 @@ final class BKBookPaginator {
     var locators: ((Int) -> [Locator])?
     /// Called after each chapter is counted.
     var onChange: (() -> Void)?
+    /// Chapters are counted faster than an app should redraw (each change redraws its reader), so
+    /// their results are passed on at most this often. 0 passes on each one.
+    var changeInterval: TimeInterval = 0.25
+    private var pendingChange: Task<Void, Never>?
     /// The chapter on screen. Counting starts there and works outward, so its neighbours are exact first.
     var currentSpineIndex: (() -> Int)?
     /// File where finished counts are saved, so the same layout opens with its page numbers.
@@ -315,12 +319,24 @@ final class BKBookPaginator {
             case .current:
                 add(measured, for: spineIndex, to: &tally)
                 unsaved = true
-                onChange?()
+                changeSoon()
             case .other(let other):
                 guard otherProgress?.layout == other.layout else { return }
                 add(measured, for: spineIndex, to: &otherProgress!.tally)
                 otherProgress?.counted = true
             }
+        }
+    }
+
+    /// Calls `onChange` once for all the chapters counted in the next `changeInterval`.
+    private func changeSoon() {
+        guard changeInterval > 0 else { return onChange?() ?? () }
+        guard pendingChange == nil else { return }
+        let interval = changeInterval
+        pendingChange = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+            self?.pendingChange = nil
+            self?.onChange?()
         }
     }
 

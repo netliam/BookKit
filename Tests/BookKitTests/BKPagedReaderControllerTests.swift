@@ -349,8 +349,9 @@ struct BKPagedReaderControllerTests {
         paginator.cacheURL = cacheURL
         paginator.settleDelay = 0
         paginator.currentSpineIndex = { 2 }
-        // One web view, so chapters finish in the order they're started.
+        // One web view, so chapters finish in the order they're started; each reported on its own.
         paginator.workerCount = 1
+        paginator.changeInterval = 0
         var order: [Int] = []
         paginator.onChange = {
             order += paginator.pageCounts.keys.filter { !order.contains($0) }.sorted()
@@ -378,6 +379,7 @@ struct BKPagedReaderControllerTests {
             let paginator = BKBookPaginator(book: book, userPreferences: BKUserPreferencesMock())
             paginator.cacheURL = cacheURL
             paginator.settleDelay = 0
+            paginator.changeInterval = 0
             return paginator
         }
 
